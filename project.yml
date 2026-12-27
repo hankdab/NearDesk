@@ -1,0 +1,118 @@
+name: NearDesk
+packages:
+  NearDeskKit:
+    path: Kit
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CURRENT_PROJECT_VERSION: 10
+    MARKETING_VERSION: "0.10.0"
+targets:
+  NearDesk:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Phone, Shared]
+    dependencies:
+      - package: NearDeskKit
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.duo
+      "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]": local.neardesk.synthetic
+      TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Phone/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        NSBonjourServices: ["_neardesk._udp", "_nd-request._udp"]
+        NSLocalNetworkUsageDescription: 在同一局域网内查找 NearDesk Mac。点选后发出配对请求并加密连接。
+        NSCameraUsageDescription: 仅用于扫描本次 Mac 邀请二维码，也可以手动粘贴邀请。
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  NearDeskHost:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.2"
+    sources: [Host]
+    dependencies:
+      - package: NearDeskKit
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.host
+      ENABLE_HARDENED_RUNTIME: YES
+      ENABLE_APP_SANDBOX: NO
+    info:
+      path: Host/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDisplayName: NearDesk
+        LSApplicationCategoryType: public.app-category.utilities
+        LSUIElement: true
+        NSBonjourServices: ["_neardesk._udp", "_nd-request._udp"]
+        NSLocalNetworkUsageDescription: 让同一局域网内的 NearDesk 手机发现这台 Mac。由你决定是否允许观看或控制。
+        NSAccessibilityUsageDescription: 仅在允许控制或开启直连后接收手机指针、滚动与键盘输入。文字发往 Mac 当前输入位置。
+  NearDeskHostTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "15.2"
+    sources:
+      - HostTests
+      - Host/Models
+      - Host/Views
+      - Host/Services
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.host-tests
+      GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - package: NearDeskKit
+  NearDeskKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [KeyboardTests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.keyboard-tests
+      GENERATE_INFOPLIST_FILE: YES
+      TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NearDesk.app/NearDesk"
+      BUNDLE_LOADER: "$(TEST_HOST)"
+    dependencies:
+      - target: NearDesk
+  NearDeskUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.ui-tests
+      GENERATE_INFOPLIST_FILE: YES
+      TEST_TARGET_NAME: NearDesk
+    dependencies:
+      - target: NearDesk
+      - package: NearDeskKit
+schemes:
+  NearDesk:
+    build:
+      targets:
+        NearDesk: all
+    test:
+      targets:
+        - name: NearDeskKeyboardTests
+          parallelizable: false
+        - name: NearDeskUITests
+          parallelizable: false
+    run:
+      config: Debug
+  NearDeskHost:
+    build:
+      targets:
+        NearDeskHost: all
+    test:
+      targets:
+        - name: NearDeskHostTests
+          parallelizable: false
+    run:
+      config: Debug

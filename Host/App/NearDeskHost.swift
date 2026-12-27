@@ -1,0 +1,65 @@
+import SwiftUI
+
+/// The menu bar and the optional window share one application-owned service.
+@main
+struct NearDeskHostApp: App {
+    @NSApplicationDelegateAdaptor(HostDelegate.self) private var delegate
+
+    var body: some Scene {
+        MenuBarExtra(isInserted: .constant(true)) {
+            HostMenu(model: delegate.model)
+        } label: {
+            HostMenuIcon(model: delegate.model)
+        }
+        .menuBarExtraStyle(.menu)
+
+        Window("NearDesk", id: "host") {
+            HostView(model: delegate.model)
+                .onAppear { delegate.model.checkPermission() }
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultSize(width: 608, height: 700)
+        .windowResizability(.contentMinSize)
+    }
+}
+
+private struct HostMenuIcon: View {
+    @ObservedObject var model: HostModel
+    var body: some View {
+        Label("NearDesk · " + model.status, systemImage: model.menuIcon)
+            .accessibilityLabel("NearDesk · " + model.status)
+            .help("NearDesk · " + model.status)
+    }
+}
+
+private struct HostMenu: View {
+    @ObservedObject var model: HostModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Text("NearDesk")
+        Text(model.status)
+        Divider()
+        Button(model.needsAttention ? "打开并核对请求…" : "打开 NearDesk…") {
+            openWindow(id: "host")
+            NSApp.activate()
+        }
+        if model.incoming != nil && !model.hasActivity {
+            Button("忽略本次请求") { model.declineNearby() }
+        }
+        if model.hasActivity {
+            Button("停止共享并断开本次", role: .destructive) { model.stop() }
+                .keyboardShortcut(".", modifiers: [.command, .shift])
+            if model.direct != nil {
+                Button("关闭直连并断开", role: .destructive) { model.revokeDirectAndStop() }
+            }
+        }
+        Divider()
+        Button("退出 NearDesk") {
+            model.suspendDiscovery()
+            NSApp.terminate(nil)
+        }
+        .keyboardShortcut("q", modifiers: .command)
+    }
+}
