@@ -1,4 +1,5 @@
 import SwiftUI
+import NearDeskKit
 
 @main
 struct NearDeskApp: App {
@@ -17,12 +18,24 @@ struct NearDeskApp: App {
 struct Workspace: View {
     var onExit: (() -> Void)? = nil
     @State private var desktop = Desktop()
+    @State private var noteText = ""
+
+    // Offline typing never leaves the sample note or outlives this workspace.
+    private func editNote(_ input: KeyboardInput) {
+        switch input {
+        case .text(let value): noteText = String((noteText + value).suffix(60))
+        case .backspace: if !noteText.isEmpty { noteText.removeLast() }
+        case .enter: noteText = ""
+        }
+    }
+
     var body: some View {
-        DeskConsole(session: SessionInfo(title: "NearDesk", detail: "离线演示", connected: false, action: onExit, offline: true),
+        DeskConsole(session: SessionInfo(title: "NearDesk", detail: "离线演示", connected: false, action: onExit, offline: true,
+                                         keyboard: editNote),
                     cursor: desktop.cursor, scroll: Int(desktop.offset), acceptsInput: true,
                     send: { desktop.apply($0) }) {
             GeometryReader { geometry in
-                Screen(d: desktop)
+                Screen(d: desktop, noteText: noteText)
                     .frame(width: Viewport.size.width, height: Viewport.size.height)
                     .clipped()
                     .scaleEffect(Viewport(geometry.size).scale)
@@ -34,6 +47,7 @@ struct Workspace: View {
 
 struct Screen: View {
     let d: Desktop
+    let noteText: String
     var body: some View {
         ZStack {
             LinearGradient(colors: [.indigo, .cyan, .mint], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -73,7 +87,10 @@ struct Screen: View {
                     }
                 }
                 Text("拖动这张便签").font(.headline)
-                Text("轻点桌面定位光标").font(.callout).foregroundStyle(.secondary)
+                Text(noteText.isEmpty ? "点键盘试着输入" : noteText)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.head).frame(maxWidth: 168, alignment: .leading)
+                    .accessibilityIdentifier("offlineNote")
             }
             .frame(width: 198, height: 116)
             .background(Color(red: 1, green: 0.94, blue: 0.68), in: RoundedRectangle(cornerRadius: 12))

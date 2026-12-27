@@ -5,9 +5,9 @@ mac=.build/ios/Build/Products/Release/NearDeskHost.app
 test -f "$phone/NearDesk"
 test -x "$mac/Contents/MacOS/NearDeskHost"
 codesign --verify --strict "$mac"
-test "$(plutil -extract CFBundleShortVersionString raw "$phone/Info.plist")" = 0.10.0
+test "$(plutil -extract CFBundleShortVersionString raw "$phone/Info.plist")" = 0.11.0
 test "$(plutil -extract CFBundleShortVersionString raw "$mac/Contents/Info.plist")" = 0.10.0
-test "$(plutil -extract CFBundleVersion raw "$phone/Info.plist")" = 10
+test "$(plutil -extract CFBundleVersion raw "$phone/Info.plist")" = 11
 test "$(plutil -extract CFBundleVersion raw "$mac/Contents/Info.plist")" = 10
 test "$(plutil -extract LSUIElement raw "$mac/Contents/Info.plist")" = true
 echo 'PASS menu bar app without Dock icon (LSUIElement)'
@@ -22,7 +22,7 @@ for app in "$phone" "$mac"; do
   fi
 done
 strings "$phone/NearDesk" > .build/device-code-strings.txt
-if grep -E 'NEARDESK_PORT|bonjour-ui|loopback-ui|NearDeskProbe|LabPhone|testInvitation|testPhone|testHost|lab-only|DemoSource|ScreenEncoder' .build/device-code-strings.txt; then
+if grep -E 'NEARDESK_PORT|laptop-preview|bonjour-ui|loopback-ui|NearDeskProbe|LabPhone|testInvitation|testPhone|testHost|lab-only|DemoSource|ScreenEncoder' .build/device-code-strings.txt; then
   echo 'Simulator or Mac harness found in phone binary'
   exit 1
 fi

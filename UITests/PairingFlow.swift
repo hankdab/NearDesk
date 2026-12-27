@@ -104,10 +104,67 @@ final class PairingFlow: XCTestCase {
         XCTAssertTrue(first == pin.label, "The device key must persist across app launches")
     }
 
-    @MainActor func testAuthenticatedViewingAndControl() throws {
+    @MainActor func testLaptopFromOfflineEntry() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-loopback-ui"]
+        app.launchArguments = ["-loopback-ui", "-laptop-preview"]
+        app.launch()
+        XCTAssertTrue(app.buttons["offline"].waitForExistence(timeout: 8))
+        app.buttons["offline"].tap()
+        let pad = app.otherElements["trackpad"]
+        let screen = app.otherElements["desktop"]
+        XCTAssertTrue(app.staticTexts["laptopMode"].waitForExistence(timeout: 6))
+        XCTAssertTrue(pad.exists && screen.exists)
+        XCTAssertFalse(app.buttons["swap"].exists)
+        XCTAssertFalse(app.buttons["togglePad"].exists)
+        let top = screen.frame
+        XCTAssertLessThan(top.maxY, pad.frame.minY)
+        XCTAssertLessThan(top.maxY, app.buttons["showKeyboard"].frame.minY)
+        let originalPad = pad.frame
+        pad.tap()
+        func capture(_ name: String) {
+            for (index, display) in XCUIScreen.screens.enumerated() {
+                let shot = XCTAttachment(screenshot: display.screenshot())
+                shot.name = "\(name)-\(index)"
+                shot.lifetime = .keepAlways
+                add(shot)
+            }
+        }
+        capture("LaptopPad")
+        app.buttons["showKeyboard"].tap()
+        let editor = app.textViews["remoteEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["hideKeyboard"].isHittable)
+        if !app.keyboards.firstMatch.exists { XCTAssertTrue(pad.isHittable) }
+        editor.typeText("Duo11")
+        XCTAssertTrue(app.staticTexts["offlineNote"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["offlineNote"].label, "Duo11")
+        XCTAssertTrue(screen.exists)
+        XCTAssertLessThanOrEqual(screen.frame.maxY, top.maxY + 1)
+        XCTAssertLessThanOrEqual(screen.frame.maxY, editor.frame.minY)
+        capture("LaptopKeyboard")
+        app.buttons["hideKeyboard"].tap()
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        XCTAssertFalse(editor.exists)
+        XCTAssertEqual(screen.frame, top)
+        XCTAssertEqual(pad.frame, originalPad)
+        XCTAssertEqual(app.staticTexts["offlineNote"].label, "Duo11")
+        app.buttons["sessionAction"].tap()
+        XCTAssertTrue(app.buttons["offline"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testAuthenticatedViewingAndControl() throws {
+        try exerciseControl(laptop: false)
+    }
+
+    @MainActor func testLaptopViewingControlAndRevocation() throws {
+        try exerciseControl(laptop: true)
+    }
+
+    @MainActor private func exerciseControl(laptop: Bool) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = laptop ? ["-loopback-ui", "-laptop-preview"] : ["-loopback-ui"]
         app.launch()
         XCTAssertTrue(app.buttons["prepare"].waitForExistence(timeout: 8))
         app.buttons["prepare"].tap()
@@ -187,7 +244,11 @@ final class PairingFlow: XCTestCase {
         XCTAssertFalse(app.otherElements["desktop"].exists)
         XCTAssertTrue(events.isEmpty)
         XCTAssertFalse(app.buttons["showKeyboard"].exists)
-        attach(app, "DuoWatch")
+        if laptop {
+            XCTAssertTrue(app.staticTexts["laptopMode"].exists)
+            XCTAssertFalse(app.otherElements["trackpad"].exists)
+        }
+        attach(app, laptop ? "LaptopWatch" : "DuoWatch")
         let readOnly = app.otherElements["desktopZoom"]
         XCTAssertTrue(readOnly.waitForExistence(timeout: 3))
         readOnly.pinch(withScale: 1.8, velocity: 1.8)
@@ -222,9 +283,13 @@ final class PairingFlow: XCTestCase {
         XCTAssertEqual(point, end)
         XCTAssertEqual(point.x, 400, accuracy: 3)
         XCTAssertEqual(point.y, 250, accuracy: 3)
-        attach(app, "DuoControl")
+        attach(app, laptop ? "LaptopControl" : "DuoControl")
         let pad = app.otherElements["trackpad"]
-        if !pad.exists { app.buttons["togglePad"].tap() }
+        if laptop {
+            XCTAssertTrue(pad.exists)
+            XCTAssertLessThan(desktop.frame.maxY, pad.frame.minY)
+            XCTAssertFalse(app.buttons["swap"].exists)
+        } else if !pad.exists { app.buttons["togglePad"].tap() }
         XCTAssertTrue(pad.waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["单指移动   ·   双指滚动   ·   三指拖动"].exists)
         if pad.frame.height >= 110 {
@@ -248,6 +313,10 @@ final class PairingFlow: XCTestCase {
         let editor = app.textViews["remoteEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["hideKeyboard"].waitForExistence(timeout: 4))
+        if laptop {
+            if !app.keyboards.firstMatch.exists { XCTAssertTrue(pad.isHittable) }
+            XCTAssertLessThanOrEqual(desktop.frame.maxY, editor.frame.minY)
+        }
         editor.typeText("duo7")
         editor.typeText(XCUIKeyboardKey.delete.rawValue)
         editor.typeText("\n")
@@ -257,12 +326,13 @@ final class PairingFlow: XCTestCase {
         XCTAssertEqual(Array(keys.suffix(2)), [.backspace, .enter])
         for (index, screen) in XCUIScreen.screens.enumerated() {
             let shot = XCTAttachment(screenshot: screen.screenshot())
-            shot.name = "DuoKeyboard-\(index)"
+            shot.name = laptop ? "LaptopRemoteKeyboard-\(index)" : "DuoKeyboard-\(index)"
             shot.lifetime = .keepAlways
             add(shot)
         }
         app.buttons["hideKeyboard"].tap()
         XCTAssertTrue(keyboardButton.waitForExistence(timeout: 5))
+        if laptop { XCTAssertTrue(pad.isHittable) }
         keyboardButton.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         host?.setControl(false)
@@ -270,6 +340,7 @@ final class PairingFlow: XCTestCase {
         XCTAssertFalse(editor.exists)
         XCTAssertFalse(keyboardButton.exists)
         XCTAssertFalse(desktop.exists)
+        XCTAssertFalse(pad.exists)
         app.buttons["sessionAction"].tap()
         wait(for: [closed], timeout: 5)
         XCTAssertTrue(app.buttons["prepare"].waitForExistence(timeout: 5))

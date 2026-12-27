@@ -5,11 +5,13 @@ import NearDeskKit
 /// There is no copy of the Mac document on the phone. Keep only the
 /// unfinished IME composition, forward a committed edit once and clear it.
 struct RemoteEditor: UIViewRepresentable {
+    var offline = false
     let send: (KeyboardInput) -> Void
     let close: () -> Void
 
     func makeUIView(context: Context) -> RemoteTextView {
         let editor = RemoteTextView(frame: .zero, textContainer: nil)
+        if offline { editor.useOfflinePrompt() }
         editor.deliver = send
         editor.close = close
         return editor
@@ -31,7 +33,13 @@ final class RemoteTextView: UITextView, UITextViewDelegate {
     private var pending = false
     private var clearing = false
     private let hint = UILabel()
-    private let prompt = "输入到 Mac 当前焦点"
+    private var prompt = "输入到 Mac 当前焦点"
+
+    func useOfflinePrompt() {
+        prompt = "输入到离线便签"
+        accessibilityLabel = prompt
+        hint.text = prompt
+    }
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)

@@ -196,7 +196,7 @@ struct ConnectView: View {
                 VStack(spacing: 14) {
                     Image(systemName: "hand.draw").font(.largeTitle).foregroundStyle(.mint)
                     Text("折叠触控板").font(.headline)
-                    Text("触控板可双指滚动、双指轻点右键、三指拖动。点 Mac 输入框后，点键盘按钮打字。")
+                    Text("Duo 横向半折超过 90° 可用笔记本模式，上屏看画面，下屏操作。双指滚动或轻点右键，三指拖动。点选 Mac 输入框后，点键盘打字。")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
                     demoButton
                 }

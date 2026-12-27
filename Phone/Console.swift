@@ -1,8 +1,33 @@
 import SwiftUI
 import NearDeskKit
 
+private extension View {
+    @ViewBuilder func observeDuoHinge(_ pose: Binding<DuoHinge>) -> some View {
+        if #available(iOS 27.1, *) {
+            onHingeChange { _, context in
+                let next = DuoHinge(degrees: context.hinge?.angle.degrees)
+                if pose.wrappedValue != next { pose.wrappedValue = next }
+            }
+        } else {
+            self
+        }
+    }
+}
+
 extension GeometryProxy {
-    func panels(preferPad: Bool?, swapped: Bool, source: CGSize, edgeVideo: Bool = false) -> DeskLayout {
+    #if targetEnvironment(simulator) && DEBUG
+    private static let simulateLaptop = ProcessInfo.processInfo.arguments.contains("-laptop-preview")
+    #endif
+
+    func panels(preferPad: Bool?, swapped: Bool, source: CGSize, edgeVideo: Bool = false,
+                hinge: DuoHinge? = nil) -> DeskLayout {
+        #if targetEnvironment(simulator) && DEBUG
+        if Self.simulateLaptop, hinge != nil {
+            let crease = CGRect(x: 0, y: size.height / 2 - 16, width: size.width, height: 32)
+            return DeskLayout(size: size, division: crease, hinge: DuoHinge(degrees: 120),
+                              preferPad: preferPad, swapped: swapped, source: source, edgeVideo: edgeVideo)
+        }
+        #endif
         if #available(iOS 27.1, *) {
             func excluded(_ region: ReservedRegion) -> CGRect {
                 let margin = region.margins
@@ -11,9 +36,11 @@ extension GeometryProxy {
                               width: box.width + margin.leading + margin.trailing,
                               height: box.height + margin.top + margin.bottom)
             }
-            let hinge = reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).first.map(excluded)
+            let hinge = hinge ?? DuoHinge()
+            let fold = reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed)
+                .compactMap { hinge.division(excluded($0), active: $0.isActive) }.first
             let cameras = reservedRegions(kind: .occlusion, layoutDirectionBehavior: .fixed).map(excluded)
-            return DeskLayout(size: size, division: hinge, occlusions: cameras,
+            return DeskLayout(size: size, division: fold, occlusions: cameras, hinge: hinge,
                               preferPad: preferPad, swapped: swapped, source: source, edgeVideo: edgeVideo)
         }
         return DeskLayout(size: size, preferPad: preferPad, source: source, edgeVideo: edgeVideo)
@@ -41,6 +68,7 @@ struct DeskConsole<Picture: View>: View {
     let send: (PointerAction) -> Void
     @ViewBuilder let picture: () -> Picture
     @State private var preferPad: Bool?
+    @State private var hinge = DuoHinge()
     @State private var swapped = false
     @State private var magnify = true
     @State private var typing = false
@@ -50,63 +78,81 @@ struct DeskConsole<Picture: View>: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        GeometryReader { geometry in
-            let layout = geometry.panels(preferPad: acceptsInput ? preferPad : false, swapped: swapped, source: source, edgeVideo: edgeVideo)
-                .forViewing(size: geometry.size, input: acceptsInput)
-            let plan = DeskPresentation(layout: layout, magnify: acceptsInput && magnify)
-            let image = plan.picture
-            let viewport = InputViewport(layout, magnify: magnify, enabled: acceptsInput && phase == .active,
-                                         allowsZoom: phase == .active)
-            ZStack(alignment: .topLeading) {
-                Color.clear
-                picture()
-                    .frame(width: image.width, height: image.height)
-                    .scaleEffect(zoom.factor)
-                    .offset(x: zoom.offset.x, y: zoom.offset.y)
-                    .frame(width: plan.desktop.width, height: plan.desktop.height)
-                    .clipped()
-                    .allowsHitTesting(false)
-                    .position(x: plan.desktop.midX, y: plan.desktop.midY)
-                if acceptsInput {
-                    if let lens = plan.lens, let zoom = plan.zoomFrame(following: cursor) {
-                        Label("光标放大   2×", systemImage: "scope")
-                            .font(.caption.weight(.medium)).foregroundStyle(.mint)
-                            .position(x: lens.midX, y: lens.minY - DeskPresentation.labelHeight / 2)
-                        picture()
-                            .frame(width: zoom.width, height: zoom.height)
-                            .offset(x: zoom.minX, y: zoom.minY)
-                            .frame(width: lens.width, height: lens.height, alignment: .topLeading)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                            .position(x: lens.midX, y: lens.midY)
-                    }
-                }
-                surface(.direct)
-                    .frame(width: plan.desktop.width, height: plan.desktop.height)
-                    .position(x: plan.desktop.midX, y: plan.desktop.midY)
-                panel(layout, plan: plan)
-                    .frame(width: layout.controls.width, height: layout.controls.height)
-                    .background {
-                        if layout.controls.intersects(layout.display) {
-                            Capsule().fill(.black.opacity(0.68))
-                        }
-                    }
-                    .clipped()
-                    .position(x: layout.controls.midX, y: layout.controls.midY)
+        // The outer proxy respects the keyboard. The inner one always sees
+        // both physical panes, even if the keyboard covers the lower one.
+        GeometryReader { visible in
+            GeometryReader { full in
+                let physical = panels(in: full)
+                let laptop = physical.mode == .laptop
+                let layout = laptop ? physical.avoidingKeyboard(visibleHeight: visible.size.height)
+                    : (full.size == visible.size ? physical : panels(in: visible))
+                console(layout, size: laptop ? full.size : visible.size)
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
-            .onChange(of: viewport, initial: true) { _, value in
-                router.update(value).forEach(send)
-                if !value.enabled { typing = false }
-                zoom = router.zoom
-            }
-            .onDisappear { typing = false; router.cancel().forEach(send) }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
         }
+        .observeDuoHinge($hinge)
         .ignoresSafeArea(.container, edges: edgeVideo ? .horizontal : [])
         .statusBarHidden(edgeVideo)
         .background(Color(red: 0.035, green: 0.046, blue: 0.069), ignoresSafeAreaEdges: .all)
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
+    }
+
+    private func panels(in geometry: GeometryProxy) -> DeskLayout {
+        geometry.panels(preferPad: acceptsInput ? preferPad : false, swapped: swapped,
+                        source: source, edgeVideo: edgeVideo, hinge: hinge)
+            .forViewing(size: geometry.size, input: acceptsInput)
+    }
+
+    private func console(_ layout: DeskLayout, size: CGSize) -> some View {
+        let plan = DeskPresentation(layout: layout, magnify: acceptsInput && magnify)
+        let image = plan.picture
+        let viewport = InputViewport(layout, magnify: magnify, enabled: acceptsInput && phase == .active,
+                                     allowsZoom: phase == .active)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            picture()
+                .frame(width: image.width, height: image.height)
+                .scaleEffect(zoom.factor)
+                .offset(x: zoom.offset.x, y: zoom.offset.y)
+                .frame(width: plan.desktop.width, height: plan.desktop.height)
+                .clipped()
+                .allowsHitTesting(false)
+                .position(x: plan.desktop.midX, y: plan.desktop.midY)
+            if acceptsInput {
+                if let lens = plan.lens, let zoom = plan.zoomFrame(following: cursor) {
+                    Label("光标放大   2×", systemImage: "scope")
+                        .font(.caption.weight(.medium)).foregroundStyle(.mint)
+                        .position(x: lens.midX, y: lens.minY - DeskPresentation.labelHeight / 2)
+                    picture()
+                        .frame(width: zoom.width, height: zoom.height)
+                        .offset(x: zoom.minX, y: zoom.minY)
+                        .frame(width: lens.width, height: lens.height, alignment: .topLeading)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                        .position(x: lens.midX, y: lens.midY)
+                }
+            }
+            surface(.direct)
+                .frame(width: plan.desktop.width, height: plan.desktop.height)
+                .position(x: plan.desktop.midX, y: plan.desktop.midY)
+            panel(layout, plan: plan)
+                .frame(width: layout.controls.width, height: layout.controls.height)
+                .background {
+                    if layout.controls.intersects(layout.display) {
+                        Capsule().fill(.black.opacity(0.68))
+                    }
+                }
+                .clipped()
+                .position(x: layout.controls.midX, y: layout.controls.midY)
+        }
+        .frame(width: size.width, height: size.height)
+        .onChange(of: viewport, initial: true) { _, value in
+            router.update(value).forEach(send)
+            if !value.enabled { typing = false }
+            zoom = router.zoom
+        }
+        .onDisappear { typing = false; router.cancel().forEach(send) }
     }
 
     private func surface(_ mode: PointerGesture.Surface) -> some View {
@@ -140,11 +186,12 @@ struct DeskConsole<Picture: View>: View {
     }
 
     private func panel(_ layout: DeskLayout, plan: DeskPresentation) -> some View {
-        VStack(spacing: 0) {
+        let laptop = layout.mode == .laptop
+        return VStack(spacing: 0) {
             if layout.hasPad && !acceptsInput { Spacer() }
             HStack(spacing: layout.controls.width < 300 ? 1 : 6) {
                 if typing, acceptsInput, phase == .active, let type = session.keyboard {
-                    RemoteEditor(send: type) { typing = false }
+                    RemoteEditor(offline: session.offline, send: type) { typing = false }
                         .frame(minWidth: 72, maxWidth: .infinity).frame(height: 38)
                         .background(.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 11))
                     Button { typing = false } label: {
@@ -152,13 +199,23 @@ struct DeskConsole<Picture: View>: View {
                             .font(.title3).foregroundStyle(.mint).frame(width: 44, height: 44)
                     }.accessibilityLabel("收起键盘").accessibilityIdentifier("hideKeyboard")
                 } else {
-                    if layout.controls.width >= 296 || zoom.factor > 1 { sessionIndicator }
+                    if laptop && zoom.factor == 1 {
+                        Image(systemName: "laptopcomputer")
+                            .font(.title3).foregroundStyle(.mint).accessibilityHidden(true)
+                    } else if layout.controls.width >= 296 || zoom.factor > 1 { sessionIndicator }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.title).font(.subheadline.bold())
-                        Text(session.detail).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.76))
+                        if laptop {
+                            Text("笔记本模式").font(.caption.weight(.medium)).foregroundStyle(.mint)
+                                .accessibilityIdentifier("laptopMode")
+                        } else {
+                            Text(session.detail).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.76))
+                        }
                     }.lineLimit(1).minimumScaleFactor(0.76)
                     Spacer(minLength: 0)
-                    if layout.controls.width > 610 && acceptsInput {
+                    if laptop && layout.controls.width >= 530 {
+                        Text(session.detail).lineLimit(1).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    } else if !laptop && layout.controls.width > 610 && acceptsInput {
                         readout
                     }
                     if acceptsInput && session.keyboard != nil {
@@ -166,10 +223,18 @@ struct DeskConsole<Picture: View>: View {
                             router.cancel().forEach(send)
                             typing = true
                         } label: {
-                            Image(systemName: "keyboard").font(.title3).frame(width: 44, height: 44)
+                            if laptop && layout.controls.width >= 340 {
+                                Label("键盘", systemImage: "keyboard")
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(.mint)
+                                    .padding(.horizontal, 15).frame(height: 38)
+                                    .background(.mint.opacity(0.14), in: Capsule())
+                                    .frame(minHeight: 44).contentShape(Rectangle())
+                            } else {
+                                Image(systemName: "keyboard").font(.title3).frame(width: 44, height: 44)
+                            }
                         }
                         .accessibilityLabel("用手机键盘输入")
-                        .accessibilityHint("先在 Mac 点选输入位置")
+                        .accessibilityHint(session.offline ? "在离线便签上练习打字" : "先在 Mac 点选输入位置")
                         .accessibilityIdentifier("showKeyboard")
                     }
                     if acceptsInput && plan.canMagnify {
@@ -183,7 +248,7 @@ struct DeskConsole<Picture: View>: View {
                         .accessibilityLabel(magnify ? "关闭光标放大" : "打开放大预览")
                         .accessibilityIdentifier("lens")
                     }
-                    if !layout.divided || layout.mode == .tabletop || !acceptsInput {
+                    if !laptop && (!layout.divided || layout.mode == .tabletop || !acceptsInput) {
                         Button {
                             router.cancel().forEach(send)
                             edgeVideo.toggle()
@@ -194,7 +259,7 @@ struct DeskConsole<Picture: View>: View {
                         .accessibilityLabel(edgeVideo ? "看全桌面" : "铺满屏幕宽度")
                         .accessibilityIdentifier("edgeVideo")
                     }
-                    if layout.divided {
+                    if layout.divided && !laptop {
                         Button {
                             router.cancel().forEach(send)
                             swapped.toggle()
@@ -202,7 +267,7 @@ struct DeskConsole<Picture: View>: View {
                             Image(systemName: layout.mode == .book ? "arrow.left.arrow.right" : "arrow.up.arrow.down")
                                 .frame(width: 44, height: 44)
                         }.accessibilityLabel("交换画面和操作区").accessibilityIdentifier("swap")
-                    } else if acceptsInput {
+                    } else if acceptsInput && !laptop {
                         Button {
                             router.cancel().forEach(send)
                             preferPad = !layout.hasPad
@@ -231,7 +296,9 @@ struct DeskConsole<Picture: View>: View {
             .frame(height: 56)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             if layout.hasPad {
-                if acceptsInput {
+                if !layout.showsTrackpad {
+                    Spacer(minLength: 0)
+                } else if acceptsInput {
                     pad(layout)
                         .padding(.horizontal, 12).padding(.bottom, 10)
                 } else {
@@ -273,7 +340,7 @@ struct DeskConsole<Picture: View>: View {
                         .font(.footnote).foregroundStyle(.white.opacity(0.76))
                         .minimumScaleFactor(0.7).lineLimit(1).accessibilityIdentifier("clickHints")
                 }
-                if layout.controls.width <= 490 { readout }
+                if layout.mode != .laptop && layout.controls.width <= 490 { readout }
             }.padding(.horizontal, 8).dynamicTypeSize(...DynamicTypeSize.xLarge)
             surface(.trackpad)
         }

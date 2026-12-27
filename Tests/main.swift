@@ -74,6 +74,54 @@ verify(book, avoiding: spine)
 verify(left, avoiding: spine)
 verify(table, avoiding: crease)
 verify(tent, avoiding: crease)
+
+let laptopHinge = DuoHinge(degrees: 120)
+let laptop = DeskLayout(size: upright, division: crease, hinge: laptopHinge,
+                        preferPad: false, swapped: true, edgeVideo: true)
+do {
+    for angle: Double? in [nil, .nan, .infinity, -.infinity, -1, 0, 75, 89.99, 90, 180, 181] {
+        let pose = DuoHinge(degrees: angle)
+        precondition(!pose.laptopAngle)
+        precondition(pose.division(crease, active: false) == nil)
+        precondition(pose.division(crease, active: true) == crease)
+        precondition(DeskLayout(size: upright, division: crease, hinge: pose).mode == .tabletop)
+    }
+    for angle in [90.001, 95, 120, 150, 179.999] {
+        let pose = DuoHinge(degrees: angle)
+        precondition(pose == laptopHinge)
+        precondition(pose.division(crease, active: false) == crease)
+        precondition(pose.division(spine, active: false) == nil)
+        precondition(DeskLayout(size: inner, division: spine, hinge: pose).mode == .book)
+        precondition(DeskLayout(size: outer, hinge: pose).mode == .padBelow)
+        precondition(DeskLayout(size: upright, division: CGRect(x: 0, y: 36, width: 640, height: 28),
+                                hinge: pose).mode != .laptop)
+        let frame = DeskLayout(size: upright, division: crease, hinge: pose, edgeVideo: true)
+        precondition(frame == laptop && frame.mode == .laptop && frame.hasPad && frame.divided)
+        precondition(frame.display.maxY <= crease.minY && frame.controls.minY >= crease.maxY)
+        precondition(frame.forViewing(size: upright, input: false) == frame)
+        verify(frame, avoiding: crease)
+    }
+    let notch = CGRect(x: 0, y: 32, width: 16, height: 32)
+    let obstructed = DeskLayout(size: upright, division: crease, occlusions: [notch],
+                                hinge: laptopHinge, edgeVideo: true)
+    precondition(!obstructed.display.intersects(notch))
+    let tallSource = DeskLayout(size: upright, division: crease, hinge: laptopHinge,
+                                source: CGSize(width: 800, height: 1000), edgeVideo: true)
+    let plan = DeskPresentation(layout: tallSource, magnify: true)
+    precondition(!plan.fillWidth && plan.lens == nil && tallSource.display.contains(plan.picture))
+    for h in 260...925 {
+        let typing = laptop.avoidingKeyboard(visibleHeight: CGFloat(h))
+        precondition(typing.mode == .laptop && typing.controls.height >= 56)
+        precondition(typing.showsTrackpad == (h >= Int(crease.maxY) + 144))
+        precondition(typing.controls.maxY <= CGFloat(h) && typing.display.maxY <= typing.controls.minY)
+        precondition(typing.controls.minY >= crease.maxY || typing.controls.maxY <= crease.minY)
+        if h >= Int(crease.maxY) + 56 { precondition(typing.display == laptop.display) }
+        verify(typing, avoiding: crease)
+    }
+    precondition(laptop.avoidingKeyboard(visibleHeight: upright.height) == laptop)
+    precondition(book.avoidingKeyboard(visibleHeight: 480) == book)
+    print("PASS laptop open interval (90°,180°), horizontal folds, inactive crease, upper picture, 666 keyboard heights")
+}
 var checks = 0
 for w in stride(from: 310, through: 1010, by: 17) {
     for h in stride(from: 315, through: 1015, by: 19) {
@@ -232,6 +280,29 @@ func recordFold(_ label: String, from original: DeskLayout, to next: DeskLayout,
 let flat = DeskLayout(size: inner)
 recordFold("flat-to-book", from: flat, to: book)
 recordFold("flat-to-tabletop", from: flat, to: table)
+recordFold("book-swap-to-laptop", from: left, to: laptop)
+recordFold("laptop-to-flat", from: laptop, to: flat)
+do {
+    let session = RecordingSession(laptop)
+    let drag = UUID()
+    let pad = laptop.controls.size
+    session.record(session.router.begin(drag, first: true, point: start, count: 3, size: pad,
+                                        surface: .trackpad, cursor: cursor, time: 0))
+    session.record(session.router.move(drag, point: moved, size: pad, time: 0.1))
+    session.show(DeskLayout(size: upright, division: crease, hinge: DuoHinge(degrees: 150), edgeVideo: true))
+    precondition(session.events == [.down(cursor), .drag(CGPoint(x: 216, y: 191))])
+    session.record(session.router.cancel()) // keyboard button
+    session.show(laptop.avoidingKeyboard(visibleHeight: 624))
+    session.show(laptop.avoidingKeyboard(visibleHeight: 530))
+    session.record(session.router.move(drag, point: .zero, size: pad, time: 0.2))
+    session.record(session.router.end(drag, size: pad))
+    session.show(laptop)
+    session.show(laptop, enabled: false)
+    session.record(session.router.begin(UUID(), first: true, point: start, count: 1, size: pad,
+                                        surface: .trackpad, cursor: cursor, time: 1))
+    precondition(session.events == [.down(cursor), .drag(CGPoint(x: 216, y: 191)), .up])
+    print("PASS stable laptop drag within range, keyboard releases once, stale and read-only touches silent")
+}
 recordFold("bounds-before-layout", from: flat, to: DeskLayout(size: outer), boundsFirst: true)
 recordFold("book-swap", from: book, to: left)
 let evenSpine = CGRect(x: 450, y: 0, width: 25, height: inner.height)

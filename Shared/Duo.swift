@@ -1,21 +1,38 @@
 import Foundation
 import CoreGraphics
 
+/// Keep only the threshold decision, not a continuous sensor stream.
+/// An inactive division can still locate the crease before iOS activates it.
+struct DuoHinge: Equatable {
+    let laptopAngle: Bool
+
+    init(degrees: Double? = nil) {
+        laptopAngle = degrees.map { $0.isFinite && $0 > 90 && $0 < 180 } ?? false
+    }
+
+    func division(_ frame: CGRect, active: Bool) -> CGRect? {
+        active || (laptopAngle && frame.width > frame.height) ? frame : nil
+    }
+}
+
 /// All frames are local to the safe content area of one scene.
 struct DeskLayout: Equatable {
-    enum Mode { case direct, padBelow, padBeside, book, tabletop }
+    enum Mode { case direct, padBelow, padBeside, book, tabletop, laptop }
     let source: CGSize
     let mode: Mode
     let edgeVideo: Bool
-    let display: CGRect
-    let controls: CGRect
-    var divided: Bool { mode == .book || mode == .tabletop }
+    private(set) var display: CGRect
+    private(set) var controls: CGRect
+    var divided: Bool { mode == .book || mode == .tabletop || mode == .laptop }
     var hasPad: Bool { mode != .direct }
+    // External keyboards leave the lower pane usable. A docked software
+    // keyboard can leave too little space for multi-finger gestures.
+    var showsTrackpad: Bool { hasPad && (mode != .laptop || controls.height >= 144) }
     var image: CGRect {
         Viewport(display.size, source: source).rect.offsetBy(dx: display.minX, dy: display.minY)
     }
 
-    init(size: CGSize, division: CGRect? = nil, occlusions: [CGRect] = [],
+    init(size: CGSize, division: CGRect? = nil, occlusions: [CGRect] = [], hinge: DuoHinge = .init(),
          preferPad: Bool? = nil, swapped: Bool = false, source: CGSize = Viewport.size, edgeVideo: Bool = false) {
         self.edgeVideo = edgeVideo
         self.source = source
@@ -33,9 +50,12 @@ struct DeskLayout: Equatable {
             }
             // A division can intersect just one edge while the window is resizing.
             if min(first.width, second.width) >= 200 && min(first.height, second.height) >= 144 {
-                mode = vertical ? .book : .tabletop
-                display = Self.clear(swapped ? second : first, of: occlusions)
-                controls = Self.clear(swapped ? first : second, of: occlusions)
+                let laptop = !vertical && hinge.laptopAngle
+                mode = vertical ? .book : (laptop ? .laptop : .tabletop)
+                // The lower half is on the desk. Never inherit a book-page swap.
+                let reverse = swapped && !laptop
+                display = Self.clear(reverse ? second : first, of: occlusions)
+                controls = Self.clear(reverse ? first : second, of: occlusions)
                 return
             }
         }
@@ -70,6 +90,26 @@ struct DeskLayout: Equatable {
                 display = pair.remainder
             }
         }
+    }
+
+    /// Measure the fold in the full window even while a software keyboard is
+    /// animating. Reserve room for the editor without splitting it at the hinge.
+    func avoidingKeyboard(visibleHeight: CGFloat) -> DeskLayout {
+        guard mode == .laptop else { return self }
+        var result = self
+        let bar: CGFloat = 56
+        let bottom = min(controls.maxY, visibleHeight)
+        if bottom - controls.minY >= bar {
+            result.controls.size.height = bottom - controls.minY
+        } else {
+            // A very tall keyboard can cover the entire lower pane. Keep the
+            // dismiss button reachable and fit the picture above the toolbar.
+            let edge = min(display.maxY, visibleHeight)
+            let top = max(display.minY, edge - bar)
+            result.controls = CGRect(x: display.minX, y: top, width: display.width, height: bar)
+            result.display.size.height = top - display.minY
+        }
+        return result
     }
 
     // Read-only video may span both pages, but the controls stay on one
@@ -237,7 +277,7 @@ struct DeskPresentation: Equatable {
 
     init(layout: DeskLayout, magnify: Bool) {
         source = layout.source
-        fillWidth = layout.edgeVideo && layout.mode != .book
+        fillWidth = layout.edgeVideo && layout.mode != .book && layout.mode != .laptop
         let panel = layout.display
         let imageHeight = layout.image.height
         let spare = panel.height - imageHeight - Self.labelHeight

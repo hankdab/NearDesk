@@ -39,11 +39,23 @@ Native remote desktop for iPhone Duo and Mac. Discover a nearby Mac over Bonjour
 
 ![合成图案和独立触控板](Docs/Guide/Controls.png)
 
-Duo 可根据折痕、遮挡和窗口可用空间调整布局。支持书本式侧边触控板、桌面式上下分区、光标局部放大和全屏观看。折叠或调整视口时释放当前拖动，新的触摸才使用新坐标。
+### iPhone Duo 笔记本模式
+
+把 Duo 的下半边平放在桌面，**折痕横着，打开到大于 90°、小于 180°**。在可控制的会话中，上屏完整显示 Mac 桌面，下屏自动变成触控板。无需在 Mac 上切换模式。
+
+<p align="center"><img src="Docs/Guide/Laptop.png" alt="模拟横向折痕，上半屏是合成桌面，下半屏是触控板与键盘按钮" width="340"></p>
+
+*Duo 模拟器的离线示例，横向折痕和 120° 角度由测试参数提供。*
+
+- **打字**　先选中 Mac 的输入框，再点下屏「键盘」。手机输入法会占用下屏空间，点收起按钮即可恢复触控板。接了外接键盘时，空间足够就能同时使用触控板。
+- **切换姿态**　折痕竖着时仍可左右交换书本式布局。放平后恢复普通布局。处在 90°、180° 或无法读取角度时，按系统提供的可用分区布局。切换布局会释放当前拖动，抬指后再触摸即可继续。
+- **试用**　首页点「试用离线桌面」，可以在合成便签上试打字。演示内容仅保存在当前页面内。真实会话只读时无法发送文字或鼠标操作。
+
+分区依据 SwiftUI 的 [DeviceHinge](https://developer.apple.com/documentation/swiftui/devicehinge) 和系统报告的折痕位置。角度更新精度由系统决定。
 
 ## 从源码构建
 
-需要 Apple Silicon Mac、完整 Xcode 和对应 SDK。0.10.0 使用 Xcode 27.2 验证，部署目标为 macOS 15.2 和 iOS 17.0。折叠布局 API 需要 iOS 27.1 或更新 SDK。已有共享的 Xcode 工程与 scheme。首次构建需解析 Swift Package 依赖。
+需要 Apple Silicon Mac、完整 Xcode 和对应 SDK。iPhone 0.11.0 和 Mac 0.10.0 使用 Xcode 27.2 验证，部署目标为 macOS 15.2 和 iOS 17.0。折叠布局 API 需要 iOS 27.1 或更新 SDK。已有共享的 Xcode 工程与 scheme。首次构建需解析 Swift Package 依赖。
 
 ```sh
 git clone https://github.com/hankdab/NearDesk.git
@@ -69,6 +81,10 @@ make release-check  # 两端 Release 构建和测试凭据排除检查
 ```
 
 键盘、界面和独立串流测试使用项目专用的 `NearDesk Duo QA` 模拟器。可选的 `make test-duration` 会用约 31 分钟验证长会话。历史实验 `make lab` 仅用于本机回环调试，其短时测试证书和固定测试口令不能用于实际连接。
+
+iPhone 0.11.0 在 Xcode 27.2 上通过 22 组离线检查、6 项输入法测试和 5 项界面测试。独立 Mac 进程到 Duo 模拟器的 H.264 合成回环解码 350 帧，平均 59.50 帧/秒。两端 Release 构建通过。
+
+笔记本模式的自动化测试从首页进入，使用模拟的 120° 横向折痕，验证触控板、离线便签、合成画面、回环输入和撤销控制。可在 iOS 模拟器 Debug 方案添加启动参数 `-loopback-ui -laptop-preview`，然后点「试用离线桌面」。该参数不会进入真机 Release。真实铰链响应及不同输入法在折叠真机上的占位仍需实测。
 
 0.10.0 已在真机局域网中验证配对直连、手机选屏、控制、手势、中文输入和 Mac 关窗后继续使用。模拟器和合成回环单独验证错误身份、失效授权和拖动清理。视频提供 30 或 60 帧/秒的目标值，实际帧率取决于画面变化、设备和网络。
 
