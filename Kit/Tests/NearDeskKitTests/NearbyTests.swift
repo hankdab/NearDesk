@@ -66,6 +66,39 @@ final class NearbyTests: XCTestCase {
         XCTAssertNil(Nearby.parse(tap.fields, on: [macLAN], now: Date().addingTimeInterval(95)))
     }
 
+    func testOptionalPublicLeafKeepsExistingIdentityAndLegacyRecords() throws {
+        let mac = try SessionIdentity(.mac), phone = try SessionIdentity(.phone)
+        let offer = try Nearby.mac(on: macLAN, identity: mac)
+        let legacy = try offer.request(from: phone, on: phoneLAN)
+        XCTAssertFalse(legacy.requestsLeaf)
+        XCTAssertEqual(legacy.fields.count, 7)
+        var fields = legacy.fields
+        fields["x"] = "leaf1"
+        let request = try read(fields, on: macLAN)
+        XCTAssertTrue(request.requestsLeaf)
+        XCTAssertEqual(request.fields, fields)
+        fields["x"] = "other"
+        XCTAssertNil(Nearby.parse(fields, on: [macLAN]))
+        let leaf = try mac.boundForTLS(to: macLAN)
+        XCTAssertEqual(leaf.fingerprint, mac.fingerprint)
+        XCTAssertThrowsError(try phone.boundForTLS(to: phoneLAN))
+        let invitation = Invitation(address: macLAN.text, port: 52001, mac: mac.fingerprint,
+                                    phone: phone.fingerprint, deadline: Date().addingTimeInterval(90))
+        let reply = try offer.ready(for: request, invitation: invitation)
+        XCTAssertEqual(try reply.announcement(leaf: nil).count < 400, true)
+        XCTAssertEqual(reply.fields.count, 8)
+        XCTAssertThrowsError(try reply.announcement(leaf: mac))
+        XCTAssertThrowsError(try reply.announcement(leaf: mac.boundForTLS(to: phoneLAN)))
+        XCTAssertThrowsError(try reply.announcement(leaf: SessionIdentity(.mac).boundForTLS(to: macLAN)))
+        let extended = try reply.announcement(leaf: leaf)
+        XCTAssertLessThanOrEqual(extended.count, 1100)
+        let txt = NWTXTRecord(extended).dictionary
+        XCTAssertEqual(txt["x"], "leaf1")
+        XCTAssertEqual(txt["ticket"], legacy.ticket?.uuidString)
+        XCTAssertEqual(Data(base64Encoded: (0..<4).compactMap { txt["c\($0)"] }.joined()), leaf.publicDER)
+        XCTAssertNil(Nearby.parse(txt, on: [phoneLAN])) // Unrelated iOS requests ignore it.
+    }
+
     func testRejectOutOfSubnetAndMalformedDiscovery() throws {
         let offer = try Nearby.mac(on: macLAN, identity: SessionIdentity(.mac))
         let tap = try offer.request(from: SessionIdentity(.phone), on: phoneLAN)

@@ -312,7 +312,7 @@ final class HostModel: ObservableObject {
             if direct?.phone == device.peer { disarm() }
             try book.forget(device)
             devices = try book.list()
-            notice = "已移除这台 iPhone。下次需要在本机重新确认配对。"
+            notice = "已移除这部手机。下次需要在本机重新确认配对。"
         } catch { notice = error.localizedDescription }
     }
 
@@ -346,6 +346,12 @@ final class HostModel: ObservableObject {
     @Published private(set) var advertising = false
     @Published var discoverable = UserDefaults.standard.object(forKey: "NearDesk.discoverable") as? Bool ?? true
     var automaticPairing: Bool { attempt != nil }
+    // A phone that forgot a Mac locally must still be able to compare the
+    // full pair when the Mac has retained the old, independently saved key.
+    var comparisonForPendingTLS: String? {
+        guard let attempt, attempt.requestsLeaf, let beacon else { return nil }
+        return "Mac\n\(beacon.pin.value)\n手机\n\(attempt.pin.value)"
+    }
 
     #if NEARDESK_PERSONAL_UPGRADE
     /// Explicitly requested for this local upgrade. Normal builds only use
@@ -492,14 +498,14 @@ final class HostModel: ObservableObject {
     var status: String {
         switch stage {
         case .idle:
-            if hasSavedDirect && incoming == nil && advertising { return "已配对的 Duo 可直连 · 未采集" }
-            return incoming != nil ? "等待核对手机" : (advertising ? "附近的 iPhone 可发现这台 Mac" : "未连接")
+            if hasSavedDirect && incoming == nil && advertising { return "已配对的手机可直连 · 未采集" }
+            return incoming != nil ? "等待核对手机" : (advertising ? "附近的手机可发现这台 Mac" : "未连接")
         case .opening: return "正在创建邀请"
-        case .inviting: return automaticPairing ? "正在与 iPhone 建立加密连接" : "等待 iPhone"
+        case .inviting: return automaticPairing ? "正在与手机建立加密连接" : "等待手机"
         case .authenticating: return "正在核对请求"
-        case .pending: return "iPhone 请求观看"
-        case .choosing: return "等待 iPhone 选屏 · 尚未采集"
-        case .starting: return "等待 iPhone 解码首帧"
+        case .pending: return "手机请求观看"
+        case .choosing: return "等待手机 选屏 · 尚未采集"
+        case .starting: return "等待手机 解码首帧"
         case .watching:
             if demo { return controlling ? "测试画面 · 模拟控制" : "测试画面 · 只读" }
             return controlling ? "屏幕共享中 · 允许控制" : "屏幕共享中 · 只读"
@@ -519,8 +525,9 @@ final class HostModel: ObservableObject {
         guard canCreate, let pin = Fingerprint(phoneKey), let selected else { return }
         do {
             let identity: SessionIdentity
-            if attempt != nil, let currentIdentity { identity = currentIdentity }
-            else {
+            if let attempt, let currentIdentity {
+                identity = attempt.requestsLeaf ? try currentIdentity.boundForTLS(to: selected) : currentIdentity
+            } else {
                 endDiscovery()
                 identity = try remember ? book.identity() : SessionIdentity(.mac)
             }
@@ -539,7 +546,8 @@ final class HostModel: ObservableObject {
                 stage = .inviting
                 if let attempt, let beacon {
                     do {
-                        try discovery.respond(beacon.ready(for: attempt, invitation: info))
+                        try discovery.respond(beacon.ready(for: attempt, invitation: info),
+                                              leaf: attempt.requestsLeaf ? identity : nil)
                         log.notice("Bonjour pinned invitation ready")
                         let token = attempt.ticket
                         let wait = max(1, min(18, attempt.deadline?.timeIntervalSinceNow ?? 1))

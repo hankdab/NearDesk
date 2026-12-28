@@ -58,6 +58,16 @@ public final class SessionIdentity {
     public let expires: Date
     let identity: sec_identity_t
     let certificate: SecCertificate
+    private let signingKey: SecKey
+    let boundAddress: String?
+    var publicDER: Data { SecCertificateCopyData(certificate) as Data }
+
+    /// Issue the usual short-lived Mac leaf with an additional IP SAN.
+    /// Never rotate or export the long-term key, or change a saved grant.
+    public func boundForTLS(to local: LocalAddress) throws -> SessionIdentity {
+        guard role == .mac, expires > Date(), LocalAddress.isPrivate(local.ip) else { throw DeskError.identity }
+        return try SessionIdentity(.mac, key: signingKey, local: local)
+    }
     static let serverName = "mac.neardesk.invalid"
 
     public convenience init(_ role: Role) throws {
@@ -69,9 +79,13 @@ public final class SessionIdentity {
         try self.init(role, key: key)
     }
 
-    init(_ role: Role, key: SecKey) throws {
+    init(_ role: Role, key: SecKey, local: LocalAddress? = nil) throws {
+        self.signingKey = key
+        self.boundAddress = local?.text
         let signer = try Certificate.PrivateKey(key)
         let alias = role == .mac ? Self.serverName : "phone.neardesk.invalid"
+        var names: [GeneralName] = [.dnsName(alias)]
+        if let local { names.append(.ipAddress(.init(contentBytes: ArraySlice(local.ip.rawValue)))) }
         let name = try DistinguishedName { CommonName(alias) }
         let now = Date()
         let expiry = now.addingTimeInterval(2 * 3600)
@@ -83,7 +97,7 @@ public final class SessionIdentity {
                 Critical(BasicConstraints.notCertificateAuthority)
                 Critical(KeyUsage(digitalSignature: true))
                 try ExtendedKeyUsage([role == .mac ? .serverAuth : .clientAuth])
-                SubjectAlternativeNames([.dnsName(alias)])
+                SubjectAlternativeNames(names)
             }, issuerPrivateKey: signer
         )
         let leaf = try SecCertificate.makeWithCertificate(cert)

@@ -35,6 +35,10 @@ struct HostView: View {
             case .inviting:
                 if model.automaticPairing {
                     HStack { ProgressView().controlSize(.small); Text("正在验证双向 TLS 身份，请保持手机在前台。") }
+                    if let comparison = model.comparisonForPendingTLS {
+                        Text(comparison).font(.caption.monospaced()).textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else { invitation }
             case .pending: ScrollView { decision.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4) }
             case .watching: ScrollView { active.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 4) }
@@ -48,7 +52,7 @@ struct HostView: View {
             Spacer(minLength: 0)
             Divider()
             Label(model.direct != nil ? "直连控制已保存。关窗后继续运行，锁屏时停止共享。" :
-                  (model.busy ? "双向 TLS 1.3   ·   本次邀请仅供一台 iPhone 使用" : "关闭窗口后常驻菜单栏。可从菜单栏重新打开或退出。"),
+                  (model.busy ? "双向 TLS 1.3   ·   本次邀请仅供一部手机使用" : "关闭窗口后常驻菜单栏。可从菜单栏重新打开或退出。"),
                   systemImage: model.busy ? "lock.shield.fill" : "lock")
                 .font(.callout).foregroundStyle(.secondary)
         }
@@ -75,7 +79,7 @@ struct HostView: View {
         } message: {
             Text("将结束当前会话，保留已保存设备。重开后可再次检查鼠标权限。")
         }
-        .alert("移除这台 iPhone？", isPresented: Binding(get: { forgetting != nil },
+        .alert("移除这部手机？", isPresented: Binding(get: { forgetting != nil },
             set: { if !$0 { forgetting = nil } }), presenting: forgetting) { device in
             Button("取消", role: .cancel) {}
             Button("移除", role: .destructive) { model.forget(device) }
@@ -84,7 +88,7 @@ struct HostView: View {
             if stage != .watching { confirmControl = false }
             if stage == .idle { copied = false }
         }
-        .alert("允许这台 iPhone 操控 Mac？", isPresented: $confirmControl) {
+        .alert("允许这部手机操控 Mac？", isPresented: $confirmControl) {
             Button("仍然只读", role: .cancel) {}
             Button("允许本次控制") { model.enableControl() }
         } message: {
@@ -99,11 +103,17 @@ struct HostView: View {
             if model.discoverable {
                 if let offer = model.beacon {
                     if let request = model.incoming {
-                        Text("新 iPhone 请求连接").font(.title3.bold())
+                        Text(request.requestsLeaf ? "新手机请求连接" : "新 iPhone 请求连接").font(.title3.bold())
                         Text("请比对手机上显示的两行指纹。两行都一致时再确认。")
                             .font(.callout).foregroundStyle(.secondary)
-                        Text("Mac     \(offer.pin.label)\niPhone  \(request.pin.label)")
-                            .font(.body.monospaced()).textSelection(.enabled)
+                        if request.requestsLeaf {
+                            Text("Mac\n\(offer.pin.value)\n手机\n\(request.pin.value)")
+                                .font(.caption.monospaced()).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("Mac     \(offer.pin.label)\niPhone  \(request.pin.label)")
+                                .font(.body.monospaced()).textSelection(.enabled)
+                        }
                         HStack(spacing: 12) {
                             Button("一致，确认配对") { model.confirmNearby(request) }
                                 .buttonStyle(.borderedProminent).controlSize(.large)
@@ -113,7 +123,7 @@ struct HostView: View {
                     } else {
                         Label(offer.title, systemImage: model.advertising ? "dot.radiowaves.left.and.right" : "network")
                             .foregroundStyle(.teal).font(.title3.weight(.medium))
-                        Text("在 Duo 的「附近的 Mac」中点这台设备。首次连接需核对身份。")
+                        Text("在手机的「附近的 Mac」中点这台设备。首次连接需核对身份。")
                             .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 } else if model.selected == nil {
@@ -145,7 +155,7 @@ struct HostView: View {
                     HStack(spacing: 14) {
                         Image(systemName: "iphone").font(.title2).foregroundStyle(.teal)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("iPhone Duo").font(.headline)
+                            Text("已配对手机").font(.headline)
                             Text(device.peer.label).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -160,7 +170,7 @@ struct HostView: View {
                             .disabled(model.selected == nil)
                             .accessibilityIdentifier("waitForSavedPhone")
                         Button { forgetting = device } label: { Image(systemName: "trash") }
-                            .help("移除已保存的 iPhone")
+                            .help("移除已保存的手机")
                     }.padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
                 }
                 Text("直连设置会保留。Mac 解锁且 NearDesk 运行时，获准的手机可选屏并使用鼠标和键盘。关闭开关可恢复逐次确认。")
@@ -326,7 +336,7 @@ struct HostView: View {
 
     private var active: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Label("iPhone  \(model.pairedPhone)", systemImage: "iphone").font(.headline)
+            Label("手机  \(model.pairedPhone)", systemImage: "iphone").font(.headline)
             Text("\(model.size)   ·   H.264   ·   目标 \(model.frameRate) 帧/秒").font(.body.monospacedDigit())
             if let rate = model.decodedRate {
                 Text("手机解码 \(rate) 帧/秒  ·  画面静止时帧率会降低")

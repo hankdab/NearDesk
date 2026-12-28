@@ -2,9 +2,9 @@
 
 # NearDesk
 
-**在 iPhone Duo 上看 Mac 桌面，用另一半屏幕当触控板。** NearDesk 是一对原生 Swift 应用。iPhone 和 Mac 在同一私有局域网内发现、配对、传输画面与操作。无需注册账号或搭建中继服务器。
+**在手机上看 Mac 桌面，用触控和输入法操作电脑。** NearDesk 通过私有局域网发现、配对和传输画面，无需注册账号或搭建中继服务器。iPhone Duo 支持双屏触控板和笔记本模式。[鸿蒙直板机客户端](Harmony/README.md) 已提供源码预览，仍待真机验证。
 
-Native remote desktop for iPhone Duo and Mac. Discover a nearby Mac over Bonjour, pair locally, choose one display and control it with gestures and the iPhone keyboard.
+Native remote desktop for iPhone Duo and Mac, with a [HarmonyOS phone preview](Harmony/README.md). Discover a nearby Mac over Bonjour, pair locally, choose one display and control it with gestures and the phone keyboard. The HarmonyOS client has passed offline tests and awaits device validation.
 
 [MITNC-1.0 许可](LICENSE) · [快速上手](#快速上手) · [构建](#从源码构建) · [测试](#运行测试) · [安全说明](#连接与权限)
 
@@ -13,6 +13,12 @@ Native remote desktop for iPhone Duo and Mac. Discover a nearby Mac over Bonjour
 | ![Duo 模拟器的附近设备界面](Docs/Guide/Home.png) | ![Duo 模拟器的显示器选择界面](Docs/Guide/Displays.png) |
 
 *截图来自 Duo 模拟器，显示器信息和串流画面采用测试数据。*
+
+## 鸿蒙直板机预览版
+
+[鸿蒙客户端、构建与使用说明](Harmony/README.md) · [离线验证与真机待测项](Harmony/VERIFICATION.md)
+
+目标为原生 HarmonyOS 6.0–6.1（API 20–23）的 arm64 直板手机。当前已编译未签名 HAP 并完成离线协议验证，未在鸿蒙真机上验证。连接需要包含本次兼容扩展的 Mac 源码构建。以下 Duo 指南和性能记录仅适用于 Apple 端。
 
 ## 快速上手
 
@@ -100,6 +106,7 @@ iPhone 0.11.0 在 Xcode 27.2 上通过 22 组离线检查、6 项输入法测试
 
 | 路径 | 内容 |
 | --- | --- |
+| `Harmony/` | 鸿蒙直板机客户端、离线测试与构建说明 |
 | `Host/` | 菜单栏、选屏、权限检查与本地事件 |
 | `Phone/` | 发现、显示、折叠适配和系统键盘 |
 | `Kit/` | 配对、传输、会话、编解码与协议测试 |

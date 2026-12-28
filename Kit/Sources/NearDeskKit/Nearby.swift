@@ -14,6 +14,8 @@ public struct Nearby: Identifiable, Equatable {
     public let ticket: UUID?
     public let deadline: Date?
     let port: UInt16?
+    // An opt-in transport capability only. This does not identify the caller.
+    public private(set) var requestsLeaf = false
 
     public var title: String { "Mac · " + String(pin.value.prefix(6)) }
     public var expired: Bool { deadline.map { $0 <= Date() } ?? false }
@@ -60,6 +62,7 @@ public struct Nearby: Identifiable, Equatable {
 
     var fields: [String: String] {
         var record = ["v":"1", "kind":kind.rawValue, "id":id.uuidString, "addr":address, "pk":pin.value]
+        if requestsLeaf { record["x"] = "leaf1" }
         if let ticket { record["ticket"] = ticket.uuidString }
         if let deadline { record["until"] = String(Int(deadline.timeIntervalSince1970)) }
         if let port { record["port"] = String(port) }
@@ -82,12 +85,32 @@ public struct Nearby: Identifiable, Equatable {
         case .request, .ready:
             guard ticket != nil, let until, until > now, until.timeIntervalSince(now) <= 120 else { return nil }
             if kind == .request {
-                guard fields.count == 7, port == nil else { return nil }
+                guard port == nil, fields.count == 7 ||
+                    (fields.count == 8 && fields["x"] == "leaf1") else { return nil }
             } else {
                 guard fields.count == 8, let port, port > 1023 else { return nil }
             }
         }
-        return Nearby(kind: kind, id: id, address: address, pin: pin, ticket: ticket, deadline: until, port: port)
+        var message = Nearby(kind: kind, id: id, address: address, pin: pin, ticket: ticket, deadline: until, port: port)
+        message.requestsLeaf = kind == .request && fields["x"] == "leaf1"
+        return message
+    }
+
+    // The platform TLS client needs an explicit anchor *before* connecting.
+    // Only a public, IP-bound leaf is shared. No keys, secrets or new listener.
+    func announcement(leaf: SessionIdentity?) throws -> Data {
+        guard let leaf else { return NWTXTRecord(fields).data }
+        guard kind == .ready, !expired, leaf.role == .mac, leaf.fingerprint == pin,
+              leaf.boundAddress == address, leaf.expires > Date() else { throw DeskError.identity }
+        let base64 = Array(leaf.publicDER.base64EncodedString().utf8)
+        var extended = fields
+        extended["x"] = "leaf1"
+        for start in stride(from: 0, to: base64.count, by: 220) {
+            extended["c\(start / 220)"] = String(decoding: base64[start..<min(start + 220, base64.count)], as: UTF8.self)
+        }
+        let data = NWTXTRecord(extended).data
+        guard data.count <= 1100, NWTXTRecord(data).dictionary == extended else { throw DeskError.identity }
+        return data
     }
 }
 
@@ -174,11 +197,11 @@ public final class NearbyService {
         try register(message, index: index)
     }
 
-    func register(_ message: Nearby, index: UInt32) throws {
+    func register(_ message: Nearby, index: UInt32, leaf: SessionIdentity? = nil) throws {
         guard index != 0 else { throw DeskError.network }
         unpublish()
         let type: Source = message.kind == .request ? .requests : .mac
-        let data = NWTXTRecord(message.fields).data
+        let data = try message.announcement(leaf: leaf)
         var ref: DNSServiceRef?
         // The only DNS-SD endpoint here is mDNS itself. The short-lived,
         // separately pinned TLS port is announced in a matching ready record.
@@ -199,14 +222,14 @@ public final class NearbyService {
         guard DNSServiceSetDispatchQueue(ref, .main) == 0 else { unpublish(); throw DeskError.network }
     }
 
-    public func respond(_ response: Nearby) throws {
+    public func respond(_ response: Nearby, leaf: SessionIdentity? = nil) throws {
         guard registered != nil, let index = registrationIndex, let old = published, old.kind == .available,
               response.kind == .ready, !response.expired, old.id == response.id,
               old.pin == response.pin, old.address == response.address else { throw DeskError.invitation }
         // Announce a distinct service instance for this specific tap. Some
         // DNS-SD clients cache TXT mutations without notifying observers.
         // With a new name the response is a fresh browse result on all OSes.
-        try register(response, index: index)
+        try register(response, index: index, leaf: leaf)
     }
 
     public func unpublish() {
