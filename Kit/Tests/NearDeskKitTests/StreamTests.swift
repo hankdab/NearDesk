@@ -56,10 +56,11 @@ final class StreamTests: XCTestCase {
         XCTAssertEqual(smooth.timescale, 60)
         XCTAssertEqual(smooth.maximumInFlight, 4)
         let wire = try Packet.signal(.viewing(smooth, demo: false)).encoded()
-        guard case let .signal(.viewing(received, demo, legacyRightClick, legacyKeyboard)) = try Packet.decode(Data(wire.dropFirst(5)), kind: .signal)
+        guard case let .signal(.viewing(received, demo, legacyRightClick, legacyKeyboard, legacyVoice)) = try Packet.decode(Data(wire.dropFirst(5)), kind: .signal)
         else { return XCTFail("Missing negotiated format") }
         XCTAssertNil(legacyRightClick)
         XCTAssertNil(legacyKeyboard)
+        XCTAssertNil(legacyVoice)
         XCTAssertEqual(received, smooth)
         XCTAssertFalse(demo)
         for bad in [0, -1, 120, Int.max] {

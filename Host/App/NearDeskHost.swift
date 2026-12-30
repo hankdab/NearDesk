@@ -13,7 +13,7 @@ struct NearDeskHostApp: App {
         }
         .menuBarExtraStyle(.menu)
 
-        Window("NearDesk", id: "host") {
+        Window("NearDesk Voice Lab", id: "host") {
             HostView(model: delegate.model)
                 .onAppear { delegate.model.checkPermission() }
         }
@@ -27,9 +27,10 @@ struct NearDeskHostApp: App {
 private struct HostMenuIcon: View {
     @ObservedObject var model: HostModel
     var body: some View {
-        Label("NearDesk · " + model.status, systemImage: model.menuIcon)
-            .accessibilityLabel("NearDesk · " + model.status)
-            .help("NearDesk · " + model.status)
+        let title = "NearDesk Voice Lab · " + model.status + (model.voicePhase == .off ? "" : " · " + model.voiceStatus)
+        Label(title, systemImage: model.menuIcon)
+            .accessibilityLabel(title)
+            .help(title)
     }
 }
 
@@ -38,10 +39,16 @@ private struct HostMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text("NearDesk")
+        Text("NearDesk Voice Lab")
         Text(model.status)
+        if model.voicePhase != .off {
+            Text(model.voiceStatus)
+            Button(model.voiceStopTitle, role: .destructive) {
+                model.stopVoice()
+            }
+        }
         Divider()
-        Button(model.needsAttention ? "打开并核对请求…" : "打开 NearDesk…") {
+        Button(model.needsAttention ? "打开并核对请求…" : "打开 NearDesk Voice Lab…") {
             openWindow(id: "host")
             NSApp.activate()
         }
@@ -56,7 +63,7 @@ private struct HostMenu: View {
             }
         }
         Divider()
-        Button("退出 NearDesk") {
+        Button("退出 NearDesk Voice Lab") {
             model.suspendDiscovery()
             NSApp.terminate(nil)
         }

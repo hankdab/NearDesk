@@ -9,7 +9,7 @@ if pgrep -fx "$BIN" > /dev/null; then
     swift - "$BIN" <<'SWIFT'
 import AppKit
 let url = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
-for app in NSRunningApplication.runningApplications(withBundleIdentifier: "local.neardesk.host")
+for app in NSRunningApplication.runningApplications(withBundleIdentifier: "local.neardesk.voicelab.host")
     where app.executableURL?.standardizedFileURL == url {
     guard app.terminate() else { exit(1) }
 }
@@ -21,8 +21,8 @@ make mac
 case "$MODE" in
   run) /usr/bin/open -n "$APP" ;;
   --debug) lldb -- "$BIN" ;;
-  --logs) /usr/bin/open -n "$APP"; /usr/bin/log stream --info --style compact --predicate 'process == "NearDeskHost"' ;;
-  --telemetry) /usr/bin/open -n "$APP"; /usr/bin/log stream --info --style compact --predicate 'subsystem == "local.neardesk.host"' ;;
+  --logs) /usr/bin/open -n "$APP"; /usr/bin/log stream --info --style compact --predicate 'subsystem == "local.neardesk.voicelab.host"' ;;
+  --telemetry) /usr/bin/open -n "$APP"; /usr/bin/log stream --info --style compact --predicate 'subsystem == "local.neardesk.voicelab.host"' ;;
   --verify) /usr/bin/open -n "$APP"; sleep 2; pgrep -fx "$BIN" ;;
   *) echo "Usage: $0 [run|--verify|--debug|--logs|--telemetry]"; exit 2 ;;
 esac

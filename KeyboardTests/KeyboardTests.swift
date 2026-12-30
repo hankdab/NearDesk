@@ -4,6 +4,37 @@ import UIKit
 import NearDeskKit
 @testable import NearDesk
 
+final class PhoneVoiceTests: XCTestCase {
+    func testShortCallbacksAreJoinedWithoutReusingOldAudio() throws {
+        let first = MicrophoneFramer()
+        func push(_ value: UInt8, _ n: Int, _ t: TimeInterval, _ queue: MicrophoneFramer) -> Data? {
+            Data(repeating: value, count: n).withUnsafeBytes { raw in
+                queue.push(raw.baseAddress!, count: n, now: t)
+            }
+        }
+        XCTAssertNil(push(1, 320, 1, first))
+        let frame = try XCTUnwrap(push(2, 480, 1.01, first))
+        XCTAssertEqual(frame, Data(repeating: 1, count: 320) + Data(repeating: 2, count: 320))
+        XCTAssertEqual(push(3, 480, 1.02, first), Data(repeating: 2, count: 160) + Data(repeating: 3, count: 480))
+        XCTAssertNil(push(4, 8, 1.03, first))
+        XCTAssertNil(push(5, 632, 2, first))
+        XCTAssertNil(push(6, 9, 2.01, first))
+        XCTAssertNil(push(7, 8, 2.02, first))
+        XCTAssertEqual(push(8, 640, 2.03, MicrophoneFramer()), Data(repeating: 8, count: 640))
+    }
+
+    func testStatusDoesNotClaimSkydiveDelivery() {
+        XCTAssertTrue(PhoneVoiceState.received(.probe).status.contains("未开麦"))
+        XCTAssertTrue(PhoneVoiceState.received(.blackHole2ch).status.contains("首帧"))
+        XCTAssertFalse(PhoneVoiceState.received(.blackHole2ch).shortLabel.contains("转送"))
+        XCTAssertTrue(PhoneVoiceState.off.status.contains("已关"))
+        XCTAssertTrue(PhoneVoiceState.waiting.status.contains("尚未采集"))
+        XCTAssertTrue(PhoneVoiceState.sending.status.contains("等待"))
+        XCTAssertTrue(PhoneVoiceState.received(.meter).status.contains("仅检测"))
+        XCTAssertTrue(PhoneVoiceState.received(.blackHole2ch).status.contains("未验证"))
+    }
+}
+
 final class KeyboardTests: XCTestCase {
     @MainActor private func exercise(_ body: (RemoteTextView, () -> [KeyboardInput]) -> Void) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

@@ -148,7 +148,7 @@ public final class DeviceBook {
 /// component is copied for pinning. The private key never leaves the Keychain.
 private struct LocalVault {
     let role: SessionIdentity.Role
-    var namespace: String { "local.neardesk." + (role == .mac ? "host" : "duo") + ".trust.v2" }
+    var namespace: String { "local.neardesk.voicelab." + (role == .mac ? "host" : "duo") + ".trust.v2" }
 
     private var records: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: namespace,
@@ -195,7 +195,7 @@ private struct LocalVault {
         // uses the device-only data-protection keychain.
         var priv: [CFString: Any] = [
             kSecAttrIsPermanent: true, kSecAttrApplicationTag: tag,
-            kSecAttrLabel: "NearDesk device signing key", kSecAttrIsExtractable: false
+            kSecAttrLabel: "NearDesk Voice Lab device signing key", kSecAttrIsExtractable: false
         ]
         #if os(iOS)
         priv[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly

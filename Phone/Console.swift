@@ -47,6 +47,76 @@ extension GeometryProxy {
     }
 }
 
+enum PhoneVoiceState: Equatable {
+    case off, waiting, sending, received(VoiceRoute)
+
+    var shortLabel: String {
+        switch self {
+        case .off: return "已关"
+        case .waiting: return "待确认"
+        case .sending: return "开麦中"
+        case .received(.probe): return "自检中"
+        case .received(.meter): return "测电平"
+        case .received(.blackHole2ch): return "已收音"
+        }
+    }
+
+    var status: String {
+        switch self {
+        case .off: return "手机麦克风已关，选择语音用途"
+        case .waiting: return "等待 Mac 允许，尚未采集。轻点取消"
+        case .sending: return "麦克风已开，正在等待 Mac 确认收音。轻点停止"
+        case .received(.probe): return "正在传输 150 帧合成数据，未开麦。轻点停止"
+        case .received(.meter): return "Mac 已收音，仅检测电平。轻点停止"
+        case .received(.blackHole2ch): return "麦克风已开，Mac 已收首帧。BlackHole 渲染和 Skydive 输入未验证。轻点停止"
+        }
+    }
+}
+
+struct PhoneVoiceAction {
+    let state: PhoneVoiceState
+    let choose: (VoiceRoute) -> Void
+    let stop: () -> Void
+}
+
+private struct VoiceButton: View {
+    let action: PhoneVoiceAction
+    let cancelGesture: () -> Void
+    @State private var choosing = false
+
+    var body: some View {
+        let state = action.state
+        let off = state == .off
+        let probe = state == .received(.probe)
+        let tint: Color = off ? .white : (probe ? .mint : (state == .waiting ? .yellow : .red))
+        let icon = probe ? "waveform.path.ecg" : (off ? "mic.slash" : state == .waiting ? "xmark.circle" : "mic.fill")
+        Button {
+            cancelGesture()
+            if off { choosing = true } else { action.stop() }
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                Text(state.shortLabel).font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(tint)
+            .frame(width: 44, height: 44)
+            .background(tint.opacity(off ? 0 : 0.16), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(state.status)
+        .accessibilityIdentifier(off ? "voiceStart" : "voiceStop")
+        .confirmationDialog("选择本次语音用途", isPresented: $choosing, titleVisibility: .visible) {
+            Button("传输自检 · 不开麦") { action.choose(.probe) }
+            Button("仅测 Mac 接收电平") { action.choose(.meter) }
+            Button("转送到 BlackHole 2ch") { action.choose(.blackHole2ch) }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("自检只发合成数据。其余两项在 Mac 确认后发送手机现场声音，请先征得在场人员同意。测电平不播放。转送时其他使用该设备的应用也能听到，Skydive 待验证。再点图标停止。")
+        }
+    }
+}
+
 struct SessionInfo {
     var title: String
     var detail: String
@@ -55,6 +125,7 @@ struct SessionInfo {
     var offline = false
     var supportsRightClick = false
     var keyboard: ((KeyboardInput) -> Void)? = nil
+    var voice: PhoneVoiceAction? = nil
 }
 
 /// Keeps the stream owner outside all layout branches. Only the drawing and
@@ -185,24 +256,57 @@ struct DeskConsole<Picture: View>: View {
         }
     }
 
+    private func compactTools(_ layout: DeskLayout, plan: DeskPresentation) -> some View {
+        Menu {
+            Text(session.title + " · " + session.detail)
+            if zoom.factor > 1 {
+                Button("还原桌面到原始大小") {
+                    router.resetZoom().forEach(send)
+                    zoom = router.zoom
+                }
+            }
+            if plan.canMagnify {
+                Button(magnify ? "关闭光标放大" : "打开放大预览") {
+                    router.cancel().forEach(send)
+                    magnify.toggle()
+                }
+            }
+            if layout.mode != .laptop {
+                if !layout.divided || layout.mode == .tabletop {
+                    Button(edgeVideo ? "看全桌面" : "铺满屏幕宽度") {
+                        router.cancel().forEach(send)
+                        edgeVideo.toggle()
+                    }
+                }
+                Button(layout.divided ? "交换画面和操作区" : (layout.hasPad ? "收起触控板" : "展开触控板")) {
+                    router.cancel().forEach(send)
+                    if layout.divided { swapped.toggle() } else { preferPad = !layout.hasPad }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+        }.accessibilityLabel("桌面显示与触控板选项")
+    }
+
     private func panel(_ layout: DeskLayout, plan: DeskPresentation) -> some View {
         let laptop = layout.mode == .laptop
+        let compact = session.voice != nil && layout.controls.width < (laptop ? 344 : 440)
         return VStack(spacing: 0) {
             if layout.hasPad && !acceptsInput { Spacer() }
             HStack(spacing: layout.controls.width < 300 ? 1 : 6) {
                 if typing, acceptsInput, phase == .active, let type = session.keyboard {
                     RemoteEditor(offline: session.offline, send: type) { typing = false }
-                        .frame(minWidth: 72, maxWidth: .infinity).frame(height: 38)
+                        .frame(minWidth: compact ? 30 : 72, maxWidth: .infinity).frame(height: 38)
                         .background(.white.opacity(0.11), in: RoundedRectangle(cornerRadius: 11))
                     Button { typing = false } label: {
                         Image(systemName: "keyboard.chevron.compact.down")
                             .font(.title3).foregroundStyle(.mint).frame(width: 44, height: 44)
                     }.accessibilityLabel("收起键盘").accessibilityIdentifier("hideKeyboard")
                 } else {
-                    if laptop && zoom.factor == 1 {
+                    if !compact && laptop && zoom.factor == 1 {
                         Image(systemName: "laptopcomputer")
                             .font(.title3).foregroundStyle(.mint).accessibilityHidden(true)
-                    } else if layout.controls.width >= 296 || zoom.factor > 1 { sessionIndicator }
+                    } else if !compact && (layout.controls.width >= 296 || zoom.factor > 1) { sessionIndicator }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.title).font(.subheadline.bold())
                         if laptop {
@@ -212,6 +316,7 @@ struct DeskConsole<Picture: View>: View {
                             Text(session.detail).font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.76))
                         }
                     }.lineLimit(1).minimumScaleFactor(0.76)
+                        .frame(maxWidth: compact && layout.controls.width < 252 ? 0 : nil).clipped()
                     Spacer(minLength: 0)
                     if laptop && layout.controls.width >= 530 {
                         Text(session.detail).lineLimit(1).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -223,7 +328,7 @@ struct DeskConsole<Picture: View>: View {
                             router.cancel().forEach(send)
                             typing = true
                         } label: {
-                            if laptop && layout.controls.width >= 340 {
+                            if laptop && layout.controls.width >= 340 && !compact {
                                 Label("键盘", systemImage: "keyboard")
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(.mint)
                                     .padding(.horizontal, 15).frame(height: 38)
@@ -237,47 +342,53 @@ struct DeskConsole<Picture: View>: View {
                         .accessibilityHint(session.offline ? "在离线便签上练习打字" : "先在 Mac 点选输入位置")
                         .accessibilityIdentifier("showKeyboard")
                     }
-                    if acceptsInput && plan.canMagnify {
-                        Button {
-                            router.cancel().forEach(send)
-                            magnify.toggle()
-                        } label: {
-                            Image(systemName: magnify ? "minus.magnifyingglass" : "plus.magnifyingglass")
-                                .frame(width: 44, height: 44)
+                    if compact { compactTools(layout, plan: plan) }
+                    else {
+                        if acceptsInput && plan.canMagnify {
+                            Button {
+                                router.cancel().forEach(send)
+                                magnify.toggle()
+                            } label: {
+                                Image(systemName: magnify ? "minus.magnifyingglass" : "plus.magnifyingglass")
+                                    .frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel(magnify ? "关闭光标放大" : "打开放大预览")
+                            .accessibilityIdentifier("lens")
                         }
-                        .accessibilityLabel(magnify ? "关闭光标放大" : "打开放大预览")
-                        .accessibilityIdentifier("lens")
-                    }
-                    if !laptop && (!layout.divided || layout.mode == .tabletop || !acceptsInput) {
-                        Button {
-                            router.cancel().forEach(send)
-                            edgeVideo.toggle()
-                        } label: {
-                            Image(systemName: edgeVideo ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right")
-                                .frame(width: 44, height: 44)
+                        if !laptop && (!layout.divided || layout.mode == .tabletop || !acceptsInput) {
+                            Button {
+                                router.cancel().forEach(send)
+                                edgeVideo.toggle()
+                            } label: {
+                                Image(systemName: edgeVideo ? "arrow.down.right.and.arrow.up.left" : "arrow.left.and.right")
+                                    .frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel(edgeVideo ? "看全桌面" : "铺满屏幕宽度")
+                            .accessibilityIdentifier("edgeVideo")
                         }
-                        .accessibilityLabel(edgeVideo ? "看全桌面" : "铺满屏幕宽度")
-                        .accessibilityIdentifier("edgeVideo")
-                    }
-                    if layout.divided && !laptop {
-                        Button {
-                            router.cancel().forEach(send)
-                            swapped.toggle()
-                        } label: {
-                            Image(systemName: layout.mode == .book ? "arrow.left.arrow.right" : "arrow.up.arrow.down")
-                                .frame(width: 44, height: 44)
-                        }.accessibilityLabel("交换画面和操作区").accessibilityIdentifier("swap")
-                    } else if acceptsInput && !laptop {
-                        Button {
-                            router.cancel().forEach(send)
-                            preferPad = !layout.hasPad
-                        } label: {
-                            Image(systemName: layout.hasPad ? "arrow.up.left.and.arrow.down.right" : "hand.draw")
-                                .frame(width: 44, height: 44)
+                        if layout.divided && !laptop {
+                            Button {
+                                router.cancel().forEach(send)
+                                swapped.toggle()
+                            } label: {
+                                Image(systemName: layout.mode == .book ? "arrow.left.arrow.right" : "arrow.up.arrow.down")
+                                    .frame(width: 44, height: 44)
+                            }.accessibilityLabel("交换画面和操作区").accessibilityIdentifier("swap")
+                        } else if acceptsInput && !laptop {
+                            Button {
+                                router.cancel().forEach(send)
+                                preferPad = !layout.hasPad
+                            } label: {
+                                Image(systemName: layout.hasPad ? "arrow.up.left.and.arrow.down.right" : "hand.draw")
+                                    .frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel(layout.hasPad ? "收起触控板" : "展开触控板")
+                            .accessibilityIdentifier("togglePad")
                         }
-                        .accessibilityLabel(layout.hasPad ? "收起触控板" : "展开触控板")
-                        .accessibilityIdentifier("togglePad")
                     }
+                }
+                if let voice = session.voice {
+                    VoiceButton(action: voice) { router.cancel().forEach(send) }
                 }
                 if let action = session.action {
                     Button {

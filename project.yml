@@ -18,17 +18,19 @@ targets:
     settings:
       MARKETING_VERSION: "0.11.0"
       CURRENT_PROJECT_VERSION: 11
-      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.duo
-      "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]": local.neardesk.synthetic
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.voicelab.duo
+      "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]": local.neardesk.voicelab.synthetic
       TARGETED_DEVICE_FAMILY: "1"
     info:
       path: Phone/Info.plist
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDisplayName: NearDesk Voice Lab
         UILaunchScreen: {}
-        NSBonjourServices: ["_neardesk._udp", "_nd-request._udp"]
+        NSBonjourServices: ["_ndvlab._udp", "_ndvlab-req._udp"]
         NSLocalNetworkUsageDescription: 在同一局域网内查找 NearDesk Mac。点选后发出配对请求并加密连接。
+        NSMicrophoneUsageDescription: 仅在你选择语音用途并由已配对的 Mac 确认后，将手机内建麦克风的现场声音通过局域网发送到该 Mac。可随时停止。
         NSCameraUsageDescription: 仅用于扫描本次 Mac 邀请二维码，也可以手动粘贴邀请。
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -43,7 +45,7 @@ targets:
     dependencies:
       - package: NearDeskKit
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.host
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.voicelab.host
       ENABLE_HARDENED_RUNTIME: YES
       ENABLE_APP_SANDBOX: NO
     info:
@@ -51,10 +53,10 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        CFBundleDisplayName: NearDesk
+        CFBundleDisplayName: NearDesk Voice Lab
         LSApplicationCategoryType: public.app-category.utilities
         LSUIElement: true
-        NSBonjourServices: ["_neardesk._udp", "_nd-request._udp"]
+        NSBonjourServices: ["_ndvlab._udp", "_ndvlab-req._udp"]
         NSLocalNetworkUsageDescription: 让同一局域网内的 NearDesk 手机发现这台 Mac。由你决定是否允许观看或控制。
         NSAccessibilityUsageDescription: 仅在允许控制或开启直连后接收手机指针、滚动与键盘输入。文字发往 Mac 当前输入位置。
   NearDeskHostTests:
@@ -67,7 +69,7 @@ targets:
       - Host/Views
       - Host/Services
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.host-tests
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.voicelab.host-tests
       GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - package: NearDeskKit
@@ -77,7 +79,7 @@ targets:
     deploymentTarget: "17.0"
     sources: [KeyboardTests]
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.keyboard-tests
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.voicelab.keyboard-tests
       GENERATE_INFOPLIST_FILE: YES
       TEST_HOST: "$(BUILT_PRODUCTS_DIR)/NearDesk.app/NearDesk"
       BUNDLE_LOADER: "$(TEST_HOST)"
@@ -89,7 +91,7 @@ targets:
     deploymentTarget: "17.0"
     sources: [UITests]
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.ui-tests
+      PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.voicelab.ui-tests
       GENERATE_INFOPLIST_FILE: YES
       TEST_TARGET_NAME: NearDesk
     dependencies:

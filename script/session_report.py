@@ -13,7 +13,7 @@ def fields(message, pattern):
 def summary(item):
     message = item.get("eventMessage", "")
     category = item.get("category", "")
-    if category == "Session" and item.get("subsystem") == "local.neardesk.host":
+    if category == "Session" and item.get("subsystem") == "local.neardesk.voicelab.host":
         # Never print arbitrary dynamic log strings or identifiers.
         for event in ("Saved verified device", "Control enabled by host", "Control revoked by host",
                       "Bonjour Mac available", "Bonjour request received", "Bonjour pinned invitation ready",
@@ -63,7 +63,7 @@ def main():
     binary = root / "NearDeskHost.app/Contents/MacOS/NearDeskHost"
     predicate = (
         'process == "NearDeskHost" AND processImagePath == ' + json.dumps(str(binary), ensure_ascii=False)
-        + ' AND (subsystem == "com.apple.network" OR subsystem == "com.apple.coremedia" OR subsystem == "local.neardesk.host")'
+        + ' AND (subsystem == "com.apple.network" OR subsystem == "com.apple.coremedia" OR subsystem == "local.neardesk.voicelab.host")'
     )
     command = ["/usr/bin/log", "show", "--style", "ndjson", "--last", "1h", "--predicate", predicate]
     count = 0

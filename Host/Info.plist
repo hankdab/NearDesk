@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>NearDesk</string>
+	<string>NearDesk Voice Lab</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -28,8 +28,8 @@
 	<string>仅在允许控制或开启直连后接收手机指针、滚动与键盘输入。文字发往 Mac 当前输入位置。</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_neardesk._udp</string>
-		<string>_nd-request._udp</string>
+		<string>_ndvlab._udp</string>
+		<string>_ndvlab-req._udp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>让同一局域网内的 NearDesk 手机发现这台 Mac。由你决定是否允许观看或控制。</string>

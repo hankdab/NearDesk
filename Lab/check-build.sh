@@ -10,12 +10,16 @@ test "$(plutil -extract CFBundleShortVersionString raw "$mac/Contents/Info.plist
 test "$(plutil -extract CFBundleVersion raw "$phone/Info.plist")" = 11
 test "$(plutil -extract CFBundleVersion raw "$mac/Contents/Info.plist")" = 10
 test "$(plutil -extract LSUIElement raw "$mac/Contents/Info.plist")" = true
-echo 'PASS menu bar app without Dock icon (LSUIElement)'
+test "$(plutil -extract CFBundleIdentifier raw "$phone/Info.plist")" = local.neardesk.voicelab.duo
+test "$(plutil -extract CFBundleIdentifier raw "$mac/Contents/Info.plist")" = local.neardesk.voicelab.host
+test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$phone/Info.plist")"
+if plutil -extract NSMicrophoneUsageDescription raw "$mac/Contents/Info.plist" >/dev/null 2>&1; then exit 1; fi
+echo 'PASS isolated voice lab identities and phone-only microphone permission'
 for app in "$phone" "$mac"; do
   plist="$app/Info.plist"
   if test -f "$app/Contents/Info.plist"; then plist="$app/Contents/Info.plist"; fi
-  test "$(plutil -extract NSBonjourServices.0 raw "$plist")" = '_neardesk._udp'
-  test "$(plutil -extract NSBonjourServices.1 raw "$plist")" = '_nd-request._udp'
+  test "$(plutil -extract NSBonjourServices.0 raw "$plist")" = '_ndvlab._udp'
+  test "$(plutil -extract NSBonjourServices.1 raw "$plist")" = '_ndvlab-req._udp'
   if find "$app" \( -iname '*.p12' -o -iname '*.key' -o -iname 'LabPhone' -o -iname '*Probe*' -o -iname '*.pem' \) -print | grep .; then
     echo 'Unexpected fixture in release build'
     exit 1

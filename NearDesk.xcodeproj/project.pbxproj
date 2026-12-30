@@ -16,11 +16,19 @@
 		1E1445DE8B8A90643B137915 /* NearDeskHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D774097903224676EC395F0 /* NearDeskHost.swift */; };
 		2ECB1DC03B67C0CBDA1B0563 /* NearDeskKit in Frameworks */ = {isa = PBXBuildFile; productRef = 15F6390CE0DAF8D5A3E4DC47 /* NearDeskKit */; };
 		2F7FD5B9396C2C1F1E8C7116 /* ScreenSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D32252715C52894EEC312A5 /* ScreenSource.swift */; };
+		EC1AA0ABABCEF7384541E205 /* SkydiveRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9AB11800485F8974157E69B /* SkydiveRoute.swift */; };
+		24B952077A5CEA5C257730D3 /* VoiceDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3950631E86E41D81258E14E1 /* VoiceDevice.swift */; };
+		4A8B68435D0AA1270E0F107A /* VoiceProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABBEE7282C39FEC9DB24704B /* VoiceProcessing.swift */; };
+		F2C55318C5E6464E5101CB5D /* VoiceOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4685FE555AD4B95D5E334DB /* VoiceOutput.swift */; };
 		3342DC989F6ECCBA525CE59A /* ConnectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE06B17F143FDA835DA92A4 /* ConnectView.swift */; };
 		3E29043F73709166C71F802F /* Wire.swift in Sources */ = {isa = PBXBuildFile; fileRef = A238CFFA3E4316906A65956D /* Wire.swift */; };
 		3EC811E80059B05E73CDE289 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 4AC5E643DC4469B0591FA4F7 /* Assets.xcassets */; };
 		414E5AE427AEFDF5A3B3D8E8 /* LocalKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4132D432D902B19E310D05E7 /* LocalKeyboard.swift */; };
 		49EA36DFD832B6ACD2AEAEC6 /* ScreenSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D32252715C52894EEC312A5 /* ScreenSource.swift */; };
+		F09097760273DE50B57E0766 /* SkydiveRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9AB11800485F8974157E69B /* SkydiveRoute.swift */; };
+		078C0ED4B0C6702EAB74C356 /* VoiceDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3950631E86E41D81258E14E1 /* VoiceDevice.swift */; };
+		AB2FA0B153D0178F68108AB8 /* VoiceProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABBEE7282C39FEC9DB24704B /* VoiceProcessing.swift */; };
+		03371B673CF45CC24A4AACBB /* VoiceOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4685FE555AD4B95D5E334DB /* VoiceOutput.swift */; };
 		4A4F66A6EFFF6144C274638D /* HostFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772B41DC3395CB8574EE2319 /* HostFlowTests.swift */; };
 		4FE99165264F86422B56B14D /* NearDesk.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF3115DFC78ED93A30AAACA4 /* NearDesk.swift */; };
 		5084A247A4765F5BC532A5E5 /* HostView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD178A366EC7E2618C47F95C /* HostView.swift */; };
@@ -33,6 +41,8 @@
 		93385D14830A28D48D1844BD /* NearDeskKit in Frameworks */ = {isa = PBXBuildFile; productRef = A2F88710FE7EAACB28916162 /* NearDeskKit */; };
 		99EE70CCFBCE9AB1528BC304 /* Viewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40C2301D4690F3C8E4D3F359 /* Viewer.swift */; };
 		A409C66811A807CB4B03A585 /* PhoneSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEE42C2855D95503226DC301 /* PhoneSession.swift */; };
+		693712AE7620E8C74E0B9C9A /* MicrophoneFramer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45A4CBEF67E705CD409DAC1 /* MicrophoneFramer.swift */; };
+		97473892866E6B8685BFE7A0 /* PhoneMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C956DEBF42E72A154E82CAA /* PhoneMicrophone.swift */; };
 		A60BCC8E578EEA5F2D3CA85D /* NearDeskKit in Frameworks */ = {isa = PBXBuildFile; productRef = C3B877D7FA7566AEFB8A522C /* NearDeskKit */; };
 		AD51329F7DD8498F2A461114 /* HostModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2C06FDD1FE50C72DFEE8845 /* HostModel.swift */; };
 		BBEF5B126F2C650A9B0EAF0D /* InvitationCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A4B5C0EFC170063809D457E /* InvitationCamera.swift */; };
@@ -67,6 +77,10 @@
 		0ABD9FCF1B5F2497C1CCCFCC /* NearDeskHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = NearDeskHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0C413A3A582336B62844B1C6 /* NearDeskHostTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearDeskHostTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D32252715C52894EEC312A5 /* ScreenSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSource.swift; sourceTree = "<group>"; };
+		E9AB11800485F8974157E69B /* SkydiveRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkydiveRoute.swift; sourceTree = "<group>"; };
+		3950631E86E41D81258E14E1 /* VoiceDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceDevice.swift; sourceTree = "<group>"; };
+		ABBEE7282C39FEC9DB24704B /* VoiceProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceProcessing.swift; sourceTree = "<group>"; };
+		E4685FE555AD4B95D5E334DB /* VoiceOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceOutput.swift; sourceTree = "<group>"; };
 		0D774097903224676EC395F0 /* NearDeskHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearDeskHost.swift; sourceTree = "<group>"; };
 		1F70F47758C0B6D723FCD1DA /* Kit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Kit; path = Kit; sourceTree = SOURCE_ROOT; };
 		2511E6D80226A3DA303C019E /* NearDesk.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = NearDesk.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -92,6 +106,8 @@
 		BE1E5E0984470E5131D77FA2 /* RemoteEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteEditor.swift; sourceTree = "<group>"; };
 		C36A5CB18FD9E67A78ADDBD7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		DEE42C2855D95503226DC301 /* PhoneSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSession.swift; sourceTree = "<group>"; };
+		D45A4CBEF67E705CD409DAC1 /* MicrophoneFramer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicrophoneFramer.swift; sourceTree = "<group>"; };
+		4C956DEBF42E72A154E82CAA /* PhoneMicrophone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneMicrophone.swift; sourceTree = "<group>"; };
 		E3CC76AAA1B19CB3B959E64A /* Desktop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Desktop.swift; sourceTree = "<group>"; };
 		ECEBB2E985589FD5E56C791B /* NearDeskKeyboardTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = NearDeskKeyboardTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F2C06FDD1FE50C72DFEE8845 /* HostModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostModel.swift; sourceTree = "<group>"; };
@@ -178,6 +194,10 @@
 				4132D432D902B19E310D05E7 /* LocalKeyboard.swift */,
 				741DE4AC5DF9290BB9ACFC70 /* LocalMouse.swift */,
 				0D32252715C52894EEC312A5 /* ScreenSource.swift */,
+				E9AB11800485F8974157E69B /* SkydiveRoute.swift */,
+				3950631E86E41D81258E14E1 /* VoiceDevice.swift */,
+				ABBEE7282C39FEC9DB24704B /* VoiceProcessing.swift */,
+				E4685FE555AD4B95D5E334DB /* VoiceOutput.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -265,6 +285,8 @@
 				2A4B5C0EFC170063809D457E /* InvitationCamera.swift */,
 				FF3115DFC78ED93A30AAACA4 /* NearDesk.swift */,
 				DEE42C2855D95503226DC301 /* PhoneSession.swift */,
+				D45A4CBEF67E705CD409DAC1 /* MicrophoneFramer.swift */,
+				4C956DEBF42E72A154E82CAA /* PhoneMicrophone.swift */,
 				BE1E5E0984470E5131D77FA2 /* RemoteEditor.swift */,
 				B11A853103F20F5A7184D751 /* VideoSurface.swift */,
 				40C2301D4690F3C8E4D3F359 /* Viewer.swift */,
@@ -452,6 +474,8 @@
 				BBEF5B126F2C650A9B0EAF0D /* InvitationCamera.swift in Sources */,
 				4FE99165264F86422B56B14D /* NearDesk.swift in Sources */,
 				A409C66811A807CB4B03A585 /* PhoneSession.swift in Sources */,
+				693712AE7620E8C74E0B9C9A /* MicrophoneFramer.swift in Sources */,
+				97473892866E6B8685BFE7A0 /* PhoneMicrophone.swift in Sources */,
 				639517A43034E6617B535710 /* RemoteEditor.swift in Sources */,
 				5BAC21036FD3B4B7FC6C584D /* VideoSurface.swift in Sources */,
 				99EE70CCFBCE9AB1528BC304 /* Viewer.swift in Sources */,
@@ -480,6 +504,10 @@
 				CAEAE0E8CD5F2C3A299B8502 /* LocalMouse.swift in Sources */,
 				1E1445DE8B8A90643B137915 /* NearDeskHost.swift in Sources */,
 				49EA36DFD832B6ACD2AEAEC6 /* ScreenSource.swift in Sources */,
+				F09097760273DE50B57E0766 /* SkydiveRoute.swift in Sources */,
+				078C0ED4B0C6702EAB74C356 /* VoiceDevice.swift in Sources */,
+				AB2FA0B153D0178F68108AB8 /* VoiceProcessing.swift in Sources */,
+				03371B673CF45CC24A4AACBB /* VoiceOutput.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -495,6 +523,10 @@
 				65E62F55EF2406D3733F31C2 /* LocalKeyboard.swift in Sources */,
 				91FAD64CFA65FF1FF0F30BE6 /* LocalMouse.swift in Sources */,
 				2F7FD5B9396C2C1F1E8C7116 /* ScreenSource.swift in Sources */,
+				EC1AA0ABABCEF7384541E205 /* SkydiveRoute.swift in Sources */,
+				24B952077A5CEA5C257730D3 /* VoiceDevice.swift in Sources */,
+				4A8B68435D0AA1270E0F107A /* VoiceProcessing.swift in Sources */,
+				F2C55318C5E6464E5101CB5D /* VoiceOutput.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -525,7 +557,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.keyboard-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.voicelab.keyboard-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NearDesk.app/NearDesk";
@@ -543,7 +575,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.ui-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.voicelab.ui-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = NearDesk;
@@ -563,8 +595,8 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.11.0;
-				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.duo;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]" = local.neardesk.synthetic;
+				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.voicelab.duo;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]" = local.neardesk.voicelab.synthetic;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -581,7 +613,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.ui-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.voicelab.ui-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = NearDesk;
@@ -600,7 +632,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.host-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.voicelab.host-tests";
 				SDKROOT = macosx;
 			};
 			name = Debug;
@@ -618,8 +650,8 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.11.0;
-				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.duo;
-				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]" = local.neardesk.synthetic;
+				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.voicelab.duo;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]" = local.neardesk.voicelab.synthetic;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -636,7 +668,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.keyboard-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.voicelab.keyboard-tests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/NearDesk.app/NearDesk";
@@ -656,7 +688,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.2;
-				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.host;
+				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.voicelab.host;
 				SDKROOT = macosx;
 			};
 			name = Debug;
@@ -674,7 +706,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.2;
-				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.host;
+				PRODUCT_BUNDLE_IDENTIFIER = local.neardesk.voicelab.host;
 				SDKROOT = macosx;
 			};
 			name = Release;
@@ -754,7 +786,7 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.2;
-				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.host-tests";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.neardesk.voicelab.host-tests";
 				SDKROOT = macosx;
 			};
 			name = Release;

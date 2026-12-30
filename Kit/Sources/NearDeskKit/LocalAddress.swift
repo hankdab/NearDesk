@@ -69,7 +69,7 @@ public struct Invitation {
     }
 
     public var text: String {
-        ["ND2",address,String(port),mac.value,phone.value,String(Int(deadline.timeIntervalSince1970))].joined(separator: "|")
+        ["NDVL1",address,String(port),mac.value,phone.value,String(Int(deadline.timeIntervalSince1970))].joined(separator: "|")
     }
 
     public init(text: String, for phone: SessionIdentity) throws {
@@ -80,7 +80,7 @@ public struct Invitation {
         guard text.utf8.count <= 256, phone.role == .phone, phone.expires > now else { throw DeskError.invitation }
         let fields = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .components(separatedBy: "|")
-        guard fields.count == 6, fields[0] == "ND2",
+        guard fields.count == 6, fields[0] == "NDVL1",
               let ip = IPv4Address(fields[1]), ip.rawValue.map(String.init).joined(separator: ".") == fields[1],
               (testLoopback ? ip == .loopback : LocalAddress.isPrivate(ip)),
               let port = UInt16(fields[2]), port > 1023,

@@ -36,7 +36,7 @@ struct InvitationCamera: UIViewControllerRepresentable {
         func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem],
                          allItems: [RecognizedItem]) {
             for item in addedItems {
-                if case .barcode(let code) = item, let text = code.payloadStringValue, text.hasPrefix("ND2|") {
+                if case .barcode(let code) = item, let text = code.payloadStringValue, text.hasPrefix("NDVL1|") {
                     scanner.stopScanning()
                     finish(text)
                     return

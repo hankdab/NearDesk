@@ -39,6 +39,182 @@ final class HostModel: ObservableObject {
             && devices.contains { $0.peer == authenticatedPhone && !$0.permitsDirectControl }
     }
 
+    enum VoicePhase { case off, pending, waiting, receiving }
+    @Published private(set) var voicePhase = VoicePhase.off
+    @Published private(set) var voiceRequest: VoiceRequest?
+    @Published private(set) var voiceLevel: Float = 0
+    @Published private(set) var voiceMessage = ""
+    @Published private(set) var voiceMetrics = ""
+    private var voiceOutput: VoiceOutput?
+    private var receivedBlocks: UInt32 = 0
+    private var hasRendered = false
+    var voiceDestination: UInt32? { voiceOutput?.destination }
+    var voiceStopTitle: String {
+        if voicePhase == .pending { return "拒绝" }
+        return voiceRequest?.route == .probe ? "停止自检" : "停止语音"
+    }
+    private var lastMeter: TimeInterval = 0
+    private var peak: Float = 0
+
+    var voiceStatus: String {
+        if voiceRequest?.route == .probe {
+            switch voicePhase {
+            case .off: return "传输自检已关"
+            case .pending: return "手机请求自检 · 不开麦"
+            case .waiting: return "等待合成帧 · 不开麦"
+            case .receiving: return "核对合成帧 · 不开麦"
+            }
+        }
+        switch voicePhase {
+        case .off: return "手机语音已关"
+        case .pending: return "手机请求语音 · 尚未收音"
+        case .waiting: return "已允许本次语音 · 等待手机送音"
+        case .receiving:
+            if voiceRequest?.route == .meter { return "正在收音 · 仅测电平" }
+            return hasRendered ? "正在收音 · BlackHole 渲染有进度" : "正在收音 · 等待设备拉取"
+        }
+    }
+
+    private var voiceEligible: Bool {
+        stage == .watching && !demo && controlling && authenticatedPhone != nil && session?.hasControl == true
+    }
+
+    private func bindVoice(_ host: HostingSession) {
+        host.onVoiceRequest = { [weak self, weak host] request in
+            guard let self, let host, self.session === host else { return }
+            guard self.voiceEligible, self.consoleReady(), self.voicePhase == .off else {
+                host.endVoice(.declined)
+                return
+            }
+            self.voiceMessage = ""
+            self.voiceRequest = request
+            self.voicePhase = .pending
+            if request.route == .blackHole2ch {
+                let state = VoiceDevice.find()?.readiness ?? .absent
+                guard case .ready = state else {
+                    host.endVoice(.unavailable)
+                    return
+                }
+            }
+            NSApp?.requestUserAttention(.informationalRequest)
+        }
+        host.onVoiceBlock = { [weak self, weak host] request, block in
+            guard let self, let host, self.session === host, self.voiceEligible,
+                  self.voiceRequest == request, self.voicePhase == .waiting || self.voicePhase == .receiving,
+                  self.receivedBlocks < UInt32.max else { return false }
+            switch request.route {
+            case .probe:
+                guard self.voiceOutput == nil, self.receivedBlocks < VoiceProbe.count else { return false }
+            case .meter:
+                guard self.voiceOutput == nil else { return false }
+            case .blackHole2ch:
+                guard self.voiceOutput?.write(block) == true else { return false }
+            }
+            self.receivedBlocks += 1
+            let now = ProcessInfo.processInfo.systemUptime
+            if request.route.usesMicrophone {
+                guard let amplitude = VoicePCM.peak(block) else { return false }
+                self.peak = max(self.peak, amplitude)
+            }
+            if self.voicePhase == .waiting || now - self.lastMeter >= 0.1 {
+                if self.voicePhase != .receiving { self.voicePhase = .receiving }
+                self.voiceLevel = self.peak
+                self.peak = 0
+                self.lastMeter = now
+                self.voiceMetrics = self.metricSummary(request.route)
+            }
+            return true
+        }
+        host.onVoiceEnd = { [weak self, weak host] reason in
+            guard let self, let host, self.session === host else { return }
+            let route = self.voiceRequest?.route
+            let received = self.receivedBlocks
+            let metrics = route.map { self.metricSummary($0) } ?? ""
+            self.resetVoice()
+            if route == .probe {
+                if received == VoiceProbe.count {
+                    self.voiceMessage = "已逐帧核对 150/150，请在手机核对回执。未开麦，未验证 Skydive。"
+                } else {
+                    self.voiceMessage = "自检未完成 · \(received)/150 · 未开麦。"
+                }
+                return
+            }
+            switch reason {
+            case .declined: self.voiceMessage = "未允许本次语音。"
+            case .unavailable:
+                if route == .blackHole2ch {
+                    let found = VoiceDevice.find()
+                    let state = found?.readiness ?? .absent
+                    if case .ready = state {
+                        self.voiceMessage = "BlackHole 2ch 初始化、转换或渲染中断，语音已关。"
+                    } else { self.voiceMessage = VoiceDevice.preflight(found) + "语音已关。" }
+                } else { self.voiceMessage = "手机语音不可用，已停止。" }
+            case .invalid: self.voiceMessage = "收到异常音频帧，语音已关。"
+            case .timeout: self.voiceMessage = "语音请求或传输超时，语音已关。"
+            case .interrupted: self.voiceMessage = "手机音频中断，语音已关。"
+            case .stopped: self.voiceMessage = "手机语音已关。"
+            }
+            if received > 0 { self.voiceMessage += "\n停止前快照 · " + metrics }
+        }
+    }
+
+    private func metricSummary(_ route: VoiceRoute) -> String {
+        if route == .probe { return "已核对 \(receivedBlocks)/\(VoiceProbe.count) · 无音频输出" }
+        var value = "收到 \(receivedBlocks) 帧 · 每帧 20 ms"
+        if let sink = voiceOutput {
+            let counters = sink.counters
+            hasRendered = counters.consumed > 0
+            value += "\n\(sink.sampleRate) Hz · 每声道已取 \(counters.consumed) / 缓冲 \(counters.queued) / 溢出丢弃 \(counters.dropped) 个采样"
+        }
+        return value
+    }
+
+    /// Deliberately absent from the wire protocol and from the menu shortcuts.
+    /// Reject our own posted pointer/keyboard events as a further UI guard.
+    func acceptVoice(_ request: VoiceRequest, sourcePID: Int64?) {
+        guard let session, voiceRequest == request, voicePhase == .pending else { return }
+        guard let sourcePID, sourcePID != Int64(ProcessInfo.processInfo.processIdentifier) else {
+            voiceMessage = "请在 Mac 本机点击确认。"
+            return
+        }
+        guard voiceEligible, consoleReady(), screenAccess.allowed(), access.status() == .ready else {
+            session.endVoice(.declined)
+            return
+        }
+        if request.route == .blackHole2ch {
+            guard let device = VoiceDevice.find(), let sink = try? VoiceOutput.open(device) else {
+                session.endVoice(.unavailable)
+                return
+            }
+            voiceOutput = sink
+        }
+        voiceMessage = ""
+        voicePhase = .waiting
+        guard session.allowVoice(request) else {
+            session.endVoice(.declined)
+            resetVoice()
+            return
+        }
+    }
+
+    func stopVoice() {
+        session?.endVoice(voicePhase == .pending ? .declined : .stopped)
+        resetVoice()
+    }
+
+    private func resetVoice() {
+        voiceOutput?.stop()
+        voiceOutput = nil
+        voicePhase = .off
+        voiceRequest = nil
+        voiceLevel = 0
+        receivedBlocks = 0
+        hasRendered = false
+        voiceMetrics = ""
+        peak = 0
+        lastMeter = 0
+    }
+
     func requestScreenAccess() {
         checkPermission()
         guard !screenAllowed, !hasActivity || stage == .pending else { return }
@@ -196,7 +372,8 @@ final class HostModel: ObservableObject {
         mouse = target
         size = "\(format.width) × \(format.height)"
         stage = .starting
-        try session.approve(format: format, display: display.bounds, demo: false) { [weak self, target] event in
+        try session.approve(format: format, display: display.bounds, demo: false,
+                            voiceBook: attempt?.requestsLeaf == true ? nil : book) { [weak self, target] event in
             if !target.post(event) { self?.finish("屏幕或控制权限已变化。") }
         }
         stream.onImage = { [weak session] image in session?.offer(image) }
@@ -256,7 +433,7 @@ final class HostModel: ObservableObject {
     private let book: DeviceBook
     private var pendingTrust: (SessionIdentity, Invitation)?
     private var selection: SavedDevice?
-    private let log = Logger(subsystem: "local.neardesk.host", category: "Session")
+    private let log = Logger(subsystem: "local.neardesk.voicelab.host", category: "Session")
     private var window: PairingWindow?
 
     init(book: DeviceBook = DeviceBook(.mac), access: ControlAccess = ControlAccess(),
@@ -344,7 +521,8 @@ final class HostModel: ObservableObject {
     @Published private(set) var incoming: Nearby?
     @Published private(set) var discoveryIssue = ""
     @Published private(set) var advertising = false
-    @Published var discoverable = UserDefaults.standard.object(forKey: "NearDesk.discoverable") as? Bool ?? true
+    // The lab supports a first, local-only route check before enabling Bonjour.
+    @Published var discoverable = UserDefaults.standard.object(forKey: "NearDesk.discoverable") as? Bool ?? false
     var automaticPairing: Bool { attempt != nil }
     // A phone that forgot a Mac locally must still be able to compare the
     // full pair when the Mac has retained the old, independently saved key.
@@ -486,9 +664,11 @@ final class HostModel: ObservableObject {
     private var check: Timer?
     private var stopping = false
 
-    var needsAttention: Bool { (incoming != nil && !busy) || stage == .pending }
+    var needsAttention: Bool { (incoming != nil && !busy) || stage == .pending || voicePhase == .pending }
     var menuIcon: String {
         if needsAttention { return "exclamationmark.bubble.fill" }
+        if voiceRequest?.route == .probe { return "waveform.path.ecg" }
+        if voicePhase != .off { return "mic.fill" }
         if controlling { return "cursorarrow.click.2" }
         if stage == .watching || stage == .starting { return "rectangle.inset.filled.and.person.filled" }
         return hasActivity ? "rectangle.connected.to.line.below" : "display.2"
@@ -588,6 +768,7 @@ final class HostModel: ObservableObject {
         authenticatedPhone = peer.authenticatedPhone
         let host = HostingSession(accepted: peer)
         session = host
+        bindVoice(host)
         host.onRequest = { [weak self, weak peer] in
             guard let self, let peer else { return }
             handleRequest(from: peer, recognized: recognized)
@@ -788,6 +969,8 @@ final class HostModel: ObservableObject {
         window = nil
         session?.onClose = { _ in }
         session?.stop()
+        resetVoice()
+        voiceMessage = ""
         session = nil
         mouse = nil
         source?.stop()

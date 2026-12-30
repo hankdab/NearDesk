@@ -20,7 +20,8 @@ struct ConnectView: View {
                 let rate = phone.decodedRate.map { "\($0) fps" } ?? "目标 \(phone.targetRate)"
                 let detail = "\(rate) · \(Int(phone.size.width))×\(Int(phone.size.height))"
                 DeskConsole(session: SessionInfo(title: title, detail: detail, connected: true, action: phone.disconnect,
-                                                 supportsRightClick: phone.supportsRightClick, keyboard: phone.keyboardSender),
+                                                 supportsRightClick: phone.supportsRightClick, keyboard: phone.keyboardSender,
+                                                 voice: phone.voiceAction),
                     source: phone.size, cursor: phone.cursor, scroll: phone.scroll, acceptsInput: phone.controlling,
                     send: phone.handle) {
                         VideoSurface(buffer: image)
@@ -48,12 +49,17 @@ struct ConnectView: View {
         }
         .onAppear { if !offline { phone.browse() } }
         .onChange(of: phase) { _, new in
+            if new == .inactive { phone.pauseVoice() }
             if new == .background { phone.suspend() }
             if new == .active && !offline { phone.browse() }
         }
         .onChange(of: offline) { _, active in
             if active { phone.suspend() } else if phase == .active { phone.browse() }
         }
+        .alert("语音输入", isPresented: Binding(get: { phone.voiceNotice != nil },
+             set: { if !$0 { phone.voiceNotice = nil } })) {
+            Button("知道了") { phone.voiceNotice = nil }
+        } message: { Text(phone.voiceNotice ?? "") }
         .alert("移除这台 Mac？", isPresented: Binding(get: { forgetting != nil },
             set: { if !$0 { forgetting = nil } }), presenting: forgetting) { device in
             Button("取消", role: .cancel) {}
@@ -131,7 +137,7 @@ struct ConnectView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "display.2").font(.largeTitle).foregroundStyle(.mint)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("NearDesk").font(.largeTitle.bold())
+                            Text("NearDesk Voice Lab").font(.largeTitle.bold()).minimumScaleFactor(0.7)
                             Text("iPhone Duo  ·  同一局域网").foregroundStyle(.secondary)
                         }
                     }

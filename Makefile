@@ -15,7 +15,7 @@ simulator:
 	xcrun simctl bootstatus "$(SIM)" -b
 	$(BUILD) -destination "platform=iOS Simulator,id=$(SIM)" build
 	xcrun simctl install "$(SIM)" .build/ios/Build/Products/Debug-iphonesimulator/NearDesk.app
-	xcrun simctl launch --terminate-running-process "$(SIM)" local.neardesk.synthetic
+	xcrun simctl launch --terminate-running-process "$(SIM)" local.neardesk.voicelab.synthetic
 
 device:
 	$(BUILD) -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
@@ -49,7 +49,7 @@ host:
 
 connect:
 	@test -n "$(SIM)" && test -n "$(PORT)"
-	SIMCTL_CHILD_NEARDESK_PORT=$(PORT) xcrun simctl launch --terminate-running-process "$(SIM)" local.neardesk.synthetic
+	SIMCTL_CHILD_NEARDESK_PORT=$(PORT) xcrun simctl launch --terminate-running-process "$(SIM)" local.neardesk.voicelab.synthetic
 
 # A dedicated Duo simulator keeps other test projects untouched.
 .PHONY: duo-id duo duo-viewer duo-connect
@@ -138,7 +138,7 @@ device-signed:
 		-destination 'generic/platform=iOS' -derivedDataPath .build/duo-device -jobs 5 \
 		CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY="Apple Development" DEVELOPMENT_TEAM="$(TEAM)" clean build
 	@codesign --verify --deep --strict .build/duo-device/Build/Products/Release-iphoneos/NearDesk.app
-	@test "$$(plutil -extract CFBundleIdentifier raw .build/duo-device/Build/Products/Release-iphoneos/NearDesk.app/Info.plist)" = local.neardesk.duo
+	@test "$$(plutil -extract CFBundleIdentifier raw .build/duo-device/Build/Products/Release-iphoneos/NearDesk.app/Info.plist)" = local.neardesk.voicelab.duo
 	@echo 'PASS verified developer-signed NearDesk.app in .build/duo-device/Build/Products/Release-iphoneos'
 
 session-report:

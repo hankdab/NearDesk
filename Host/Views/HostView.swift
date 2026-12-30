@@ -2,6 +2,24 @@ import SwiftUI
 import CoreImage.CIFilterBuiltins
 import NearDeskKit
 
+private extension VoiceRoute {
+    var explanation: String {
+        switch self {
+        case .probe: return "核对 150 帧合成数据。不开麦，不播放，不转送。"
+        case .meter: return "仅在这里显示接收电平，不播放、不转送。"
+        case .blackHole2ch: return "转送至 BlackHole 2ch，其他使用它的应用也能听到。设备拉取不代表 Skydive 取音。"
+        }
+    }
+
+    var approvalLabel: String {
+        switch self {
+        case .probe: return "本次允许传输自检"
+        case .meter: return "本次允许测电平"
+        case .blackHole2ch: return "本次允许转送到 BlackHole 2ch"
+        }
+    }
+}
+
 struct HostView: View {
     @ObservedObject var model: HostModel
     @State private var confirmControl = false
@@ -17,7 +35,7 @@ struct HostView: View {
             HStack(spacing: 14) {
                 Image(systemName: "display.2").font(.system(size: 36, weight: .medium)).foregroundStyle(.teal)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("NearDesk").font(.title.bold())
+                    Text("NearDesk Voice Lab").font(.title.bold())
                     Text(model.status)
                         .foregroundStyle(model.controlling ? Color.orange : Color.secondary)
                         .accessibilityIdentifier("hostStatus")
@@ -98,7 +116,7 @@ struct HostView: View {
 
     @ViewBuilder private var nearbyPanel: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Toggle("允许同一局域网的 NearDesk 发现我", isOn: $model.discoverable)
+            Toggle("允许同一局域网的 Voice Lab 发现我", isOn: $model.discoverable)
                 .toggleStyle(.switch).font(.headline).accessibilityIdentifier("discoverable")
             if model.discoverable {
                 if let offer = model.beacon {
@@ -141,6 +159,7 @@ struct HostView: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 16) {
+            VoiceDiagnostics(destination: nil)
             nearbyPanel
             Picker("串流帧率", selection: $model.frameRate) {
                 Text("60 帧 · 流畅").tag(60)
@@ -334,9 +353,51 @@ struct HostView: View {
         }
     }
 
+    @ViewBuilder private var voicePanel: some View {
+        if model.voicePhase != .off || !model.voiceMessage.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if let request = model.voiceRequest {
+                    HStack(spacing: 12) {
+                        Label(model.voiceStatus, systemImage: request.route == .probe ? "waveform.path.ecg" : "mic.fill")
+                            .font(.headline).foregroundStyle(.orange)
+                            .accessibilityIdentifier("hostVoiceStatus")
+                        Spacer()
+                        Button(model.voiceStopTitle, role: .destructive) {
+                            model.stopVoice()
+                        }.accessibilityIdentifier("hostVoiceStop")
+                    }
+                    Text(request.route.explanation)
+                        .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    if model.voicePhase == .pending {
+                        Button(request.route.approvalLabel) {
+                            model.acceptVoice(request, sourcePID: HostLocalAction.sourcePID())
+                        }
+                        .accessibilityIdentifier("hostVoiceAllow")
+                    } else if model.voicePhase == .receiving && request.route.usesMicrophone {
+                        ProgressView(value: Double(model.voiceLevel), total: 1)
+                            .tint(.teal).accessibilityLabel("手机音量峰值")
+                            .accessibilityIdentifier("hostVoiceLevel")
+                    }
+                }
+                if !model.voiceMetrics.isEmpty {
+                    Text(model.voiceMetrics).font(.callout.monospacedDigit()).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("voiceCounters")
+                }
+                if !model.voiceMessage.isEmpty {
+                    Text(model.voiceMessage).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
     private var active: some View {
         VStack(alignment: .leading, spacing: 18) {
             Label("手机  \(model.pairedPhone)", systemImage: "iphone").font(.headline)
+            voicePanel
+            VoiceDiagnostics(destination: model.voiceDestination)
             Text("\(model.size)   ·   H.264   ·   目标 \(model.frameRate) 帧/秒").font(.body.monospacedDigit())
             if let rate = model.decodedRate {
                 Text("手机解码 \(rate) 帧/秒  ·  画面静止时帧率会降低")
@@ -379,5 +440,28 @@ struct HostView: View {
         generator.correctionLevel = "M"
         guard let image = generator.outputImage?.transformed(by: .init(scaleX: 8, y: 8)) else { return nil }
         return CIContext().createCGImage(image, from: image.extent)
+    }
+}
+
+struct VoiceDiagnostics: View {
+    let destination: UInt32?
+    @State private var snapshot = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Button {
+                guard HostLocalAction.sourcePID() != nil else {
+                    snapshot = "请在 Mac 本机点击检查。"
+                    return
+                }
+                snapshot = SkydiveRoute.snapshot(boundTo: destination)
+            } label: {
+                Label("检查 Skydive 输入", systemImage: "waveform.path.ecg")
+            }.accessibilityIdentifier("inspectSkydiveInput")
+            Text(snapshot.isEmpty ? "仅读取设备及活动输入状态。不会打开麦克风或启动 Skydive。共享时手机可见结果。" : snapshot)
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("skydiveInputSnapshot")
+        }
+        .onChange(of: destination) { _, _ in snapshot = "" }
+        .onDisappear { snapshot = "" }
     }
 }

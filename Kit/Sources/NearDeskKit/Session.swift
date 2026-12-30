@@ -77,7 +77,12 @@ public enum Signal: Codable, Equatable {
     case selectDisplay(UUID)
     case request
     case declined
-    case viewing(VideoSize, demo: Bool, rightClick: Bool? = nil, keyboard: Bool? = nil)
+    case viewing(VideoSize, demo: Bool, rightClick: Bool? = nil, keyboard: Bool? = nil, voiceVersion: Int? = nil)
+    case voiceAsk(UUID, VoiceRequest)
+    case voiceAllow(UUID, token: UUID)
+    case voicePCM(UUID, sequence: UInt32, bytes: Data)
+    case voiceAck(UUID, through: UInt32)
+    case voiceEnd(UUID, VoiceEnd)
     case permission(UUID?)
     case pointer(UUID, PointerCommand)
     case keyboard(UUID, KeyboardInput)

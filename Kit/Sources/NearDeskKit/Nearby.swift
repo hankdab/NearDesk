@@ -150,8 +150,8 @@ extension LocalAddress {
 /// TCP or UDP listener. DNS-SD is scoped to a single local hardware interface.
 public final class NearbyService {
     public enum Source: String {
-        case mac = "_neardesk._udp"
-        case requests = "_nd-request._udp"
+        case mac = "_ndvlab._udp"
+        case requests = "_ndvlab-req._udp"
     }
     public var onChange: ([Nearby]) -> Void = { _ in }
     public var onProblem: () -> Void = {}

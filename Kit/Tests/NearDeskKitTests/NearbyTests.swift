@@ -152,7 +152,7 @@ final class NearbyTests: XCTestCase {
             if !received && fields == ready.fields { received = true; updated.fulfill() }
         }
         func query(_ id: UUID) throws {
-        let name = "NearDesk-\(id.uuidString)._neardesk._udp.local."
+        let name = "NearDesk-\(id.uuidString)._ndvlab._udp.local."
         let result = DNSServiceQueryRecord(&ref, 0, local, name, 16, 1,
             { _, flags, _, code, _, _, _, length, bytes, _, context in
                 guard code == 0, flags & 2 != 0, let bytes, let context else { return }

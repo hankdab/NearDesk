@@ -22,6 +22,67 @@ public final class HostingSession {
     public private(set) var offeredFrames: UInt32 = 0
     public private(set) var transmittedFrames: UInt32 = 0
 
+    // Voice is optional and independent of control. Neither the discovery
+    // request nor the direct-control preference authorizes a microphone.
+    private var voiceBook: DeviceBook?
+    private var voice = VoiceReceiver()
+    private let voiceDeadline = VoiceDeadline()
+    public var onVoiceRequest: (VoiceRequest) -> Void = { _ in }
+    public var onVoiceBlock: (VoiceRequest, Data) -> Bool = { _, _ in false }
+    public var onVoiceEnd: (VoiceEnd) -> Void = { _ in }
+
+    private func receiveVoiceRequest(_ request: VoiceRequest, control: UUID) {
+        guard let voiceBook, firstPicture, control == gate?.grant,
+              voice.request == nil, peer.isSavedPair(in: voiceBook),
+              voice.ask(request, control: control, current: gate?.grant) else {
+            if request.id != voice.request?.id { peer.send(.voiceEnd(request.id, .declined)) }
+            return
+        }
+        voiceDeadline.start { [weak self] in self?.endVoice(.timeout) }
+        onVoiceRequest(request)
+    }
+
+    /// Only the local Mac UI may approve an exact, still-pending request.
+    @discardableResult
+    public func allowVoice(_ request: VoiceRequest) -> Bool {
+        guard state == .viewing, firstPicture, hasControl, let voiceBook,
+              voice.request == request, voice.grant == nil, peer.isSavedPair(in: voiceBook) else { return false }
+        guard voiceDeadline.valid else { endVoice(.timeout); return false }
+        guard let token = voice.allow(request) else { return false }
+        voiceDeadline.refresh(starting: true, probe: request.route == .probe)
+        peer.send(.voiceAllow(request.id, token: token))
+        return voice.grant == token
+    }
+
+    private func receiveVoiceBlock(_ id: UUID, _ sequence: UInt32, _ data: Data) {
+        guard hasControl, firstPicture, let request = voice.request else { return }
+        guard voiceDeadline.valid else { endVoice(.timeout); return }
+        switch voice.inspect(id, sequence: sequence, block: data, now: ProcessInfo.processInfo.systemUptime) {
+        case .discard: return
+        case .invalid: endVoice(.invalid)
+        case let .consume(acknowledge):
+            guard onVoiceBlock(request, data) else { endVoice(.unavailable); return }
+            guard voice.grant == id else { return }
+            voiceDeadline.refresh()
+            if acknowledge { peer.send(.voiceAck(id, through: sequence)) }
+            if request.route == .probe, sequence == VoiceProbe.count {
+                finishVoice(.stopped, notify: false)
+            }
+        }
+    }
+
+    public func endVoice(_ reason: VoiceEnd = .stopped) {
+        finishVoice(reason, notify: true)
+    }
+
+    private func finishVoice(_ reason: VoiceEnd, notify: Bool) {
+        guard let request = voice.request else { return }
+        voice.clear()
+        voiceDeadline.cancel()
+        onVoiceEnd(reason)
+        if notify && state == .viewing { peer.send(.voiceEnd(request.id, reason)) }
+    }
+
     public init(accepted peer: Peer) {
         self.peer = peer
         peer.onClose = { [weak self] error in self?.stop(error) }
@@ -57,6 +118,12 @@ public final class HostingSession {
                 startup?.cancel()
                 onFirstPicture()
             }
+        case .signal(.voiceAsk(let control, let request)) where state == .viewing:
+            receiveVoiceRequest(request, control: control)
+        case .signal(.voicePCM(let token, let sequence, let data)) where state == .viewing:
+            receiveVoiceBlock(token, sequence, data)
+        case .signal(.voiceEnd(let id, let reason)) where state == .viewing:
+            if voice.request?.id == id { finishVoice(reason, notify: false) }
         case .signal(.keyboard(let token, let input)) where state == .viewing:
             guard firstPicture, let gate, gate.grant == token, !gate.held else { return }
             guard gate.type(input, grant: token) else { stop(.protocolViolation); return }
@@ -87,7 +154,7 @@ public final class HostingSession {
         peer.send(.declined) { [weak self] in self?.stop() }
     }
 
-    public func approve(format: VideoSize, display: CGRect, demo: Bool,
+    public func approve(format: VideoSize, display: CGRect, demo: Bool, voiceBook: DeviceBook? = nil,
                         emit: @escaping (LocalPointer) -> Void) throws {
         guard state == .pending, format.isValid, display.width > 1, display.height > 1 else {
             throw DeskError.protocolViolation
@@ -103,7 +170,11 @@ public final class HostingSession {
         sender = output
         state = .viewing
         setDeadline(15)
-        peer.send(.viewing(format, demo: demo, rightClick: true, keyboard: true))
+        if !demo, peer.allowsVoiceNegotiation, peer.authenticatedPhone != nil {
+            self.voiceBook = voiceBook
+        }
+        peer.send(.viewing(format, demo: demo, rightClick: true, keyboard: true,
+                           voiceVersion: self.voiceBook == nil ? nil : VoicePCM.version))
     }
 
     public func offer(_ image: CVPixelBuffer) {
@@ -114,13 +185,19 @@ public final class HostingSession {
 
     public func setControl(_ enabled: Bool) {
         guard state == .viewing, firstPicture, let gate, enabled != hasControl else { return }
-        if enabled { gate.enableLocally() } else { gate.revoke() }
+        if enabled { gate.enableLocally() }
+        else {
+            gate.revoke()
+            endVoice()
+        }
         peer.send(.permission(gate.grant))
     }
 
     public func stop(_ reason: DeskError = .closed) {
         guard state != .ended else { return }
         state = .ended
+        finishVoice(.stopped, notify: false)
+        voiceBook = nil
         selected = nil
         available = []
         startup?.cancel()
@@ -162,6 +239,62 @@ public final class ViewingSession {
     private var maximumInFlight = 2
     private var firstPicture = false
     private var startup: DispatchWorkItem?
+
+    public private(set) var supportsVoice = false
+    private var voice = VoiceSender()
+    private let voiceDeadline = VoiceDeadline()
+    public var onVoiceAllowed: (VoiceRequest) -> Void = { _ in }
+    private var probeTimer: Timer?
+    public var onVoiceConfirmed: (VoiceRequest) -> Void = { _ in }
+    public var onProbeComplete: () -> Void = {}
+    public var onVoiceEnd: (VoiceEnd) -> Void = { _ in }
+
+    private func startProbe(_ request: VoiceRequest) {
+        guard request.route == .probe, voice.request == request, let token = voice.grant, probeTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] tick in
+            guard let self, self.probeTimer === tick, !self.done, self.grant != nil,
+                  self.voice.request == request, self.voice.grant == token else { tick.invalidate(); return }
+            guard self.voiceDeadline.valid else { self.endVoice(.timeout); return }
+            guard self.peer.hasAudioCapacity, let packet = self.voice.probePacket(for: request.id) else { return }
+            self.peer.send(packet)
+        }
+        probeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    public func canAskForVoice(in book: DeviceBook) -> Bool {
+        !done && supportsVoice && firstPicture && grant != nil && peer.isSavedPair(in: book)
+    }
+
+    @discardableResult
+    public func beginVoice(_ request: VoiceRequest, in book: DeviceBook) -> Bool {
+        guard let grant, canAskForVoice(in: book), voice.begin(request) else { return false }
+        voiceDeadline.start { [weak self] in self?.endVoice(.timeout) }
+        peer.send(.voiceAsk(grant, request))
+        return voice.request == request
+    }
+
+    /// A callback belonging to an old tap must not send on a later grant.
+    public func sendVoice(_ block: Data, for request: VoiceRequest) {
+        guard request.route.usesMicrophone, !done, grant != nil, firstPicture, voice.request == request, voice.grant != nil else { return }
+        guard voiceDeadline.valid else { endVoice(.timeout); return }
+        guard peer.hasAudioCapacity, let packet = voice.packet(for: request.id, block: block) else { return }
+        peer.send(packet)
+    }
+
+    public func endVoice(_ reason: VoiceEnd = .stopped) {
+        finishVoice(reason, notify: true)
+    }
+
+    private func finishVoice(_ reason: VoiceEnd, notify: Bool) {
+        guard let request = voice.request else { return }
+        probeTimer?.invalidate()
+        probeTimer = nil
+        voice.clear()
+        voiceDeadline.cancel()
+        onVoiceEnd(reason)
+        if notify && !done { peer.send(.voiceEnd(request.id, reason)) }
+    }
 
     public init(peer: Peer) { self.peer = peer }
     public func start() {
@@ -218,16 +351,38 @@ public final class ViewingSession {
             choices = Set(list.map(\.id))
             startup?.cancel()
             onDisplays(list)
-        case .signal(.viewing(let format, let demo, let rightClick, let keyboard)) where decoder == nil && choices.isEmpty:
+        case .signal(.viewing(let format, let demo, let rightClick, let keyboard, let voiceVersion)) where decoder == nil && choices.isEmpty:
             guard let new = try? ScreenDecoder(format) else { stop(.codec); return }
             maximumInFlight = format.maximumInFlight
             decoder = new
             supportsRightClick = rightClick == true
             supportsKeyboard = keyboard == true
+            supportsVoice = !demo && peer.allowsVoiceNegotiation && voiceVersion == VoicePCM.version
             onStart(format, demo)
         case .signal(.permission(let token)) where firstPicture:
+            if token != grant { finishVoice(.stopped, notify: false) }
             grant = token
             onControl(token != nil)
+        case .signal(.voiceAllow(let id, let token)) where supportsVoice:
+            guard grant != nil, let request = voice.request, request.id == id else { return }
+            guard voiceDeadline.valid else { endVoice(.timeout); return }
+            guard voice.accept(id, token: token) else { return }
+            voiceDeadline.refresh(starting: true, probe: request.route == .probe)
+            onVoiceAllowed(request)
+            if request.route == .probe { startProbe(request) }
+        case .signal(.voiceAck(let token, let sequence)) where supportsVoice:
+            guard grant != nil, let request = voice.request, voice.grant == token else { return }
+            guard voiceDeadline.valid else { endVoice(.timeout); return }
+            guard voice.confirm(token, through: sequence) else { return }
+            voiceDeadline.refresh()
+            if request.route == .probe {
+                // Never accept a remote 'stopped' message as proof of success.
+                guard sequence == VoiceProbe.count else { return }
+                finishVoice(.stopped, notify: false)
+                onProbeComplete()
+            } else if sequence == 1 { onVoiceConfirmed(request) }
+        case .signal(.voiceEnd(let id, let reason)) where supportsVoice:
+            if voice.request?.id == id { finishVoice(reason, notify: false) }
         case .video(let frame):
             guard let decoder, decoding < maximumInFlight else { stop(.protocolViolation); return }
             decoding += 1
@@ -250,6 +405,7 @@ public final class ViewingSession {
     public func stop(_ reason: DeskError = .closed) {
         guard !done else { return }
         done = true
+        finishVoice(.stopped, notify: false)
         choices = []
         onDisplays = { _ in }
         startup?.cancel()
@@ -267,5 +423,5 @@ public final class ViewingSession {
         callback(reason)
     }
 
-    deinit { startup?.cancel(); peer.stop() }
+    deinit { probeTimer?.invalidate(); startup?.cancel(); peer.stop() }
 }

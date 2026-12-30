@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>NearDesk Voice Lab</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,11 +22,13 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_neardesk._udp</string>
-		<string>_nd-request._udp</string>
+		<string>_ndvlab._udp</string>
+		<string>_ndvlab-req._udp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>仅用于扫描本次 Mac 邀请二维码，也可以手动粘贴邀请。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>仅在你选择语音用途并由已配对的 Mac 确认后，将手机内建麦克风的现场声音通过局域网发送到该 Mac。可随时停止。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>在同一局域网内查找 NearDesk Mac。点选后发出配对请求并加密连接。</string>
 	<key>UILaunchScreen</key>

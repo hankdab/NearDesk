@@ -34,7 +34,7 @@ final class MacStreamFlow: XCTestCase {
         }, object: nil)
         wait(for: [ready], timeout: 14)
         let text = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(text.hasPrefix("ND2|127.0.0.1|"))
+        XCTAssertTrue(text.hasPrefix("NDVL1|127.0.0.1|"))
         let input = app.textFields["invite"]
         input.tap()
         input.typeText(text + "\n")

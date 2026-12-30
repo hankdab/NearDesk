@@ -1,6 +1,7 @@
 import SwiftUI
 import NearDeskKit
 import CoreImage
+import AVFAudio
 
 final class PhoneSession: ObservableObject {
     @Published var identity: SessionIdentity?
@@ -16,6 +17,136 @@ final class PhoneSession: ObservableObject {
     @Published private(set) var displayOptions: [DisplayOption] = []
     @Published var automaticSingle = UserDefaults.standard.object(forKey: "NearDesk.automaticSingle") as? Bool ?? true {
         didSet { UserDefaults.standard.set(automaticSingle, forKey: "NearDesk.automaticSingle") }
+    }
+
+    // The control grant is necessary, but never starts a microphone.
+    @Published private(set) var voiceAvailable = false
+    @Published private(set) var voiceState = PhoneVoiceState.off
+    @Published var voiceNotice: String?
+    private var voiceRequest: VoiceRequest?
+    private var microphone: PhoneMicrophone?
+    private var permissionCheck: UUID?
+
+    var voiceAction: PhoneVoiceAction? {
+        guard voiceAvailable, controlling, !demo, image != nil else { return nil }
+        return PhoneVoiceAction(state: voiceState, choose: requestVoice, stop: stopVoice)
+    }
+
+    private func requestVoice(_ route: VoiceRoute) {
+        guard voiceAvailable, controlling, !demo, image != nil, let view = session,
+              voiceRequest == nil, permissionCheck == nil, UIApplication.shared.applicationState == .active,
+              view.canAskForVoice(in: book) else { return }
+        voiceNotice = nil
+        // Consent to an OS permission alone never starts a recording. Even
+        // a late callback can only show an explanation for the same session.
+        guard !route.usesMicrophone || AVAudioApplication.shared.recordPermission == .granted else {
+            let check = UUID()
+            permissionCheck = check
+            AVAudioApplication.requestRecordPermission { [weak self, weak view] granted in
+                DispatchQueue.main.async {
+                    guard let self, let view, self.session === view, self.permissionCheck == check else { return }
+                    self.permissionCheck = nil
+                    self.voiceNotice = granted ? "权限已就绪，尚未开麦。请再点麦克风，选择本次用途。"
+                        : "没有麦克风权限，未采集声音。可在 iPhone 的隐私设置中允许 NearDesk Voice Lab 使用麦克风。"
+                }
+            }
+            return
+        }
+        let request = VoiceRequest(route: route)
+        voiceRequest = request
+        voiceState = .waiting
+        if !view.beginVoice(request, in: book), voiceRequest == request {
+            voiceEnded(.declined)
+        }
+    }
+
+    func stopVoice() {
+        guard voiceRequest != nil else { return }
+        session?.endVoice()
+        resetVoice()
+    }
+
+    func pauseVoice() {
+        guard voiceRequest != nil else { return }
+        session?.endVoice(.interrupted)
+        resetVoice()
+    }
+
+    private func resetVoice() {
+        voiceRequest = nil
+        microphone?.stop()
+        microphone = nil
+        voiceState = .off
+    }
+
+    private func voiceEnded(_ reason: VoiceEnd) {
+        guard let request = voiceRequest else { return }
+        resetVoice()
+        if request.route == .probe {
+            switch reason {
+            case .stopped: break
+            case .invalid: voiceNotice = "合成帧不匹配，自检未通过。"
+            case .timeout: voiceNotice = "合成帧或回执超时，自检未完成。"
+            case .declined: voiceNotice = "Mac 未允许本次自检。"
+            default: voiceNotice = "自检中断，未采集声音。"
+            }
+            return
+        }
+        switch reason {
+        case .declined: voiceNotice = "Mac 未允许本次语音。请确认两端已保存配对并允许控制。"
+        case .unavailable:
+            voiceNotice = request.route == .blackHole2ch
+                ? "Mac 无法安全使用 BlackHole 2ch，未改用扬声器。可另选「仅测电平」。"
+                : "Mac 暂时无法接收，麦克风已关闭。"
+        case .timeout: voiceNotice = "等待语音确认超时，麦克风已关闭。"
+        case .invalid: voiceNotice = "语音数据异常，麦克风已关闭。"
+        case .interrupted: voiceNotice = "手机不在前台、音频中断或内建麦克风不可用，语音已停止。"
+        case .stopped: break
+        }
+    }
+
+    private func connectVoice(to view: ViewingSession) {
+        view.onVoiceEnd = { [weak self, weak view] reason in
+            guard let self, let view, self.session === view else { return }
+            self.voiceEnded(reason)
+        }
+        view.onVoiceAllowed = { [weak self, weak view] request in
+            guard let self, let view, self.session === view, self.voiceRequest == request else { return }
+            guard self.voiceState == .waiting, self.controlling, !self.demo,
+                  UIApplication.shared.applicationState == .active,
+                  view.canAskForVoice(in: self.book) else { view.endVoice(.interrupted); return }
+            guard request.route.usesMicrophone else {
+                self.voiceState = .received(.probe)
+                return
+            }
+            let mic = PhoneMicrophone()
+            self.microphone = mic
+            mic.onFrame = { [weak self, weak view] data in
+                guard let self, let view, self.session === view, self.voiceRequest == request,
+                      self.controlling, !self.demo else { return }
+                guard UIApplication.shared.applicationState == .active else { self.pauseVoice(); return }
+                view.sendVoice(data, for: request)
+            }
+            mic.onFailure = { [weak self, weak view] in
+                guard let self, let view, self.session === view, self.voiceRequest == request else { return }
+                view.endVoice(.interrupted)
+            }
+            do {
+                self.voiceState = .sending
+                try mic.start()
+            } catch {
+                if self.voiceRequest == request { view.endVoice(.interrupted) }
+            }
+        }
+        view.onProbeComplete = { [weak self, weak view] in
+            guard let self, let view, self.session === view, self.voiceRequest == nil else { return }
+            self.voiceNotice = "传输自检通过，Mac 已逐帧核对并回执 150/150。未开麦，未验证音频设备或 Skydive。"
+        }
+        view.onVoiceConfirmed = { [weak self, weak view] request in
+            guard let self, let view, self.session === view, self.voiceRequest == request,
+                  self.voiceState == .sending else { return }
+            self.voiceState = .received(request.route)
+        }
     }
 
     func selectDisplay(_ option: DisplayOption) {
@@ -265,6 +396,7 @@ final class PhoneSession: ObservableObject {
         saveFailure = false
         let view = ViewingSession(peer: peer)
         session = view
+        connectVoice(to: view)
         busy = true
         status = "正在验证 Mac 身份"
         message = ""
@@ -306,6 +438,11 @@ final class PhoneSession: ObservableObject {
             guard let self, let view, session === view else { return }
             keyboardSender = allowed ? view.keyboardSender() : nil
             controlling = allowed
+            voiceAvailable = allowed && !demo && view.canAskForVoice(in: book)
+            if !allowed {
+                permissionCheck = nil
+                resetVoice()
+            }
         }
         view.onClose = { [weak self] reason in
             guard let self else { return }
@@ -321,6 +458,10 @@ final class PhoneSession: ObservableObject {
     }
 
     private func clear() {
+        permissionCheck = nil
+        voiceNotice = nil
+        voiceAvailable = false
+        resetVoice()
         stopDiscovery()
         session?.onClose = { _ in }
         session = nil
