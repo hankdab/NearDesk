@@ -27,9 +27,10 @@ struct NearDeskHostApp: App {
 private struct HostMenuIcon: View {
     @ObservedObject var model: HostModel
     var body: some View {
-        Label("NearDesk · " + model.status, systemImage: model.menuIcon)
-            .accessibilityLabel("NearDesk · " + model.status)
-            .help("NearDesk · " + model.status)
+        let title = "NearDesk · " + model.status + (model.voicePhase == .off ? "" : " · " + model.voiceStatus)
+        Label(title, systemImage: model.menuIcon)
+            .accessibilityLabel(title)
+            .help(title)
     }
 }
 
@@ -40,6 +41,12 @@ private struct HostMenu: View {
     var body: some View {
         Text("NearDesk")
         Text(model.status)
+        if model.voicePhase != .off {
+            Text(model.voiceStatus)
+            Button(model.voiceStopTitle, role: .destructive) {
+                model.stopVoice()
+            }
+        }
         Divider()
         Button(model.needsAttention ? "打开并核对请求…" : "打开 NearDesk…") {
             openWindow(id: "host")

@@ -5,19 +5,19 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 10
-    MARKETING_VERSION: "0.10.0"
+    CURRENT_PROJECT_VERSION: 12
+    MARKETING_VERSION: "0.12.0"
 targets:
   NearDesk:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
-    sources: [Phone, Shared]
+    sources: [Phone, Shared, About, {path: PRIVACY.md, buildPhase: resources}]
     dependencies:
       - package: NearDeskKit
     settings:
-      MARKETING_VERSION: "0.11.0"
-      CURRENT_PROJECT_VERSION: 11
+      MARKETING_VERSION: "0.12.0"
+      CURRENT_PROJECT_VERSION: 12
       PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.duo
       "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]": local.neardesk.synthetic
       TARGETED_DEVICE_FAMILY: "1"
@@ -26,9 +26,11 @@ targets:
       properties:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDisplayName: NearDesk
         UILaunchScreen: {}
         NSBonjourServices: ["_neardesk._udp", "_nd-request._udp"]
         NSLocalNetworkUsageDescription: 在同一局域网内查找 NearDesk Mac。点选后发出配对请求并加密连接。
+        NSMicrophoneUsageDescription: 仅在你主动开启时，将 iPhone 内建麦克风的声音通过局域网发送到已配对且正在控制的 Mac。可随时停止。
         NSCameraUsageDescription: 仅用于扫描本次 Mac 邀请二维码，也可以手动粘贴邀请。
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -39,7 +41,7 @@ targets:
     type: application
     platform: macOS
     deploymentTarget: "15.2"
-    sources: [Host]
+    sources: [Host, About, {path: PRIVACY.md, buildPhase: resources}]
     dependencies:
       - package: NearDeskKit
     settings:
@@ -63,6 +65,7 @@ targets:
     deploymentTarget: "15.2"
     sources:
       - HostTests
+      - About/NearDeskInfo.swift
       - Host/Models
       - Host/Views
       - Host/Services

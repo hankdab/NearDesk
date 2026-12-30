@@ -64,6 +64,61 @@ final class DeviceBookTests: XCTestCase {
         XCTAssertThrowsError(try relaunched.list())
     }
 
+    func testTwoLocalMacNamesSurviveAddressChangeAndIndependentRemoval() throws {
+        let store = try Vault()
+        let book = store.book(.phone)
+        let phone = try book.identity()
+        let pro = try SessionIdentity(.mac), mini = try SessionIdentity(.mac)
+        func save(_ host: SessionIdentity, _ ip: String) throws {
+            try book.remember(Invitation(address: ip, port: 51234, mac: host.fingerprint,
+                phone: phone.fingerprint, deadline: Date().addingTimeInterval(10)), as: phone)
+        }
+        try save(pro, "192.168.8.12")
+        let old = try XCTUnwrap(book.list().first)
+        XCTAssertNil(old.alias) // v2 entries from before aliases had no such field.
+        XCTAssertFalse(String(decoding: try XCTUnwrap(store.data), as: UTF8.self).contains("alias"))
+        try book.rename(old, to: "  MacBook Pro  ")
+        XCTAssertThrowsError(try book.rename(old, to: "stale"))
+        XCTAssertThrowsError(try book.forget(old))
+        try save(mini, "192.168.8.12") // address reuse does not identify a Mac
+        let second = try XCTUnwrap(book.list().first)
+        XCTAssertNil(second.alias)
+        try book.rename(second, to: "Mac mini")
+        try save(pro, "192.168.8.15")
+        let restored = try store.book(.phone).list()
+        XCTAssertEqual(restored.map(\.displayName), ["MacBook Pro", "Mac mini"])
+        XCTAssertEqual(restored.map(\.peer), [pro.fingerprint, mini.fingerprint])
+        XCTAssertFalse(restored.contains(where: \.permitsDirectControl))
+        XCTAssertEqual(try restored[0].destination(for: phone).address, "192.168.8.15")
+        XCTAssertEqual(try restored[1].destination(for: phone).mac, mini.fingerprint)
+        try book.rename(restored[0], to: "Mac mini")
+        XCTAssertEqual(try book.list().map(\.id), restored.map(\.id))
+        try book.forget(restored[1])
+        let one = try XCTUnwrap(book.list().first)
+        XCTAssertEqual(one.peer, pro.fingerprint)
+        XCTAssertEqual(try book.list().count, 1)
+        try book.rename(one, to: "  ")
+        XCTAssertNil(try book.list().first?.alias)
+    }
+
+    func testNamesRejectControlCharactersWrongOwnersAndWrongRole() throws {
+        let vault = try Vault(), other = try Vault()
+        let book = vault.book(.phone), phone = try book.identity(), mac = try SessionIdentity(.mac)
+        try book.remember(Invitation(address: "10.0.0.5", port: 53111, mac: mac.fingerprint,
+            phone: phone.fingerprint, deadline: Date().addingTimeInterval(60)), as: phone)
+        let saved = try XCTUnwrap(book.list().first)
+        let old = vault.data
+        for name in ["A\nB", "x\u{202e}y", "a\u{0000}b", String(repeating: "a", count: 29),
+                     "a" + String(repeating: "\u{0301}", count: 90)] {
+            XCTAssertThrowsError(try book.rename(saved, to: name))
+        }
+        other.data = old
+        XCTAssertThrowsError(try other.book(.phone).rename(saved, to: "Foreign"))
+        XCTAssertThrowsError(try vault.book(.mac).rename(saved, to: "Wrong role"))
+        XCTAssertEqual(vault.data, old)
+        XCTAssertEqual(other.data, old)
+    }
+
     func testTwoFreshHandshakesWithSavedPinsAndSamePort() throws {
         let phone = try Vault(), mac = try Vault()
         var port: UInt16?

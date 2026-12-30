@@ -11,6 +11,15 @@ public struct SavedDevice: Equatable, Identifiable {
     public var id: String { peer.value }
     let owner: Fingerprint
     public fileprivate(set) var permitsDirectControl = false
+    /// Phone-local presentation only. Never copied into discovery, invitations or grants.
+    public fileprivate(set) var alias: String? = nil
+    public var displayName: String { alias ?? "Mac · " + String(peer.value.prefix(6)) }
+
+    public static func validAlias(_ name: String) -> Bool {
+        let value = name.trimmingCharacters(in: .whitespaces)
+        return value.count <= 28 && value.utf8.count <= 128 &&
+            value.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil
+    }
 
     public func destination(for identity: SessionIdentity) throws -> Invitation {
         guard identity.role == .phone, identity.fingerprint == owner, identity.expires > Date(),
@@ -50,20 +59,22 @@ public final class DeviceBook {
         let port: UInt16
         // Missing from v0.7. New devices are always written with a decision.
         let permitsDirectControl: Bool?
+        let alias: String?
         init(_ device: SavedDevice) {
             owner = device.owner.value
             peer = device.peer.value
             address = device.address
             port = device.port
             permitsDirectControl = device.permitsDirectControl
+            alias = device.alias
         }
         func validated() throws -> SavedDevice {
             guard let other = Fingerprint(peer), let local = Fingerprint(owner), other != local,
                   let ip = IPv4Address(address), LocalAddress.isPrivate(ip),
                   ip.rawValue.map(String.init).joined(separator: ".") == address,
-                  port > 1023 else { throw DeskError.storage }
+                  port > 1023, alias.map(SavedDevice.validAlias) ?? true else { throw DeskError.storage }
             return SavedDevice(peer: other, address: address, port: port, owner: local,
-                               permitsDirectControl: permitsDirectControl == true)
+                               permitsDirectControl: permitsDirectControl == true, alias: alias)
         }
     }
 
@@ -128,14 +139,31 @@ public final class DeviceBook {
         let devices = try list()
         let previous = devices.first { $0.owner == local && $0.peer == other }
         let device = SavedDevice(peer: other, address: invite.address, port: invite.port, owner: local,
-            permitsDirectControl: role == .mac && previous?.permitsDirectControl == true)
+            permitsDirectControl: role == .mac && previous?.permitsDirectControl == true,
+            alias: role == .phone ? previous?.alias : nil)
         _ = try Entry(device).validated()
         if devices.first == device { return }
         try persist([device] + devices.filter { $0.peer != other })
     }
 
+    @discardableResult
+    public func rename(_ device: SavedDevice, to name: String) throws -> [SavedDevice] {
+        let value = name.trimmingCharacters(in: .whitespaces)
+        guard role == .phone, SavedDevice.validAlias(value),
+              try Fingerprint.publicKey(of: key()) == device.owner else { throw DeskError.identity }
+        var devices = try list()
+        guard let index = devices.firstIndex(of: device) else { throw DeskError.identity }
+        devices[index].alias = value.isEmpty ? nil : value
+        try persist(devices)
+        return devices
+    }
+
     public func forget(_ device: SavedDevice) throws {
-        try persist(list().filter { $0.peer != device.peer })
+        var devices = try list()
+        guard let index = devices.firstIndex(where: { $0.owner == device.owner && $0.peer == device.peer }),
+              role == .mac || devices[index] == device else { throw DeskError.identity }
+        devices.remove(at: index)
+        try persist(devices)
     }
 
     public func verify(_ saved: SavedDevice, identity: SessionIdentity) throws {

@@ -3,6 +3,30 @@ import CoreGraphics
 import Foundation
 import NearDeskKit
 
+/// Defense in depth for host-only diagnostics. This marker only
+/// identifies events this app posts. It is neither a credential nor a claim
+/// that all other applications generate physical events.
+enum HostLocalAction {
+    static let postedMarker: Int64 = 0x4E44564C_4D494321
+
+    static func permits(source: Int64?, userData: Int64?, host: Int64) -> Bool {
+        guard let source, let userData else { return false }
+        return source >= 0 && source != host && userData != postedMarker
+    }
+
+    @MainActor static func sourcePID() -> Int64? {
+        guard let event = NSApp.currentEvent?.cgEvent else { return nil }
+        let pid = event.getIntegerValueField(.eventSourceUnixProcessID)
+        let data = event.getIntegerValueField(.eventSourceUserData)
+        return permits(source: pid, userData: data, host: Int64(ProcessInfo.processInfo.processIdentifier)) ? pid : nil
+    }
+
+    static func post(_ event: CGEvent) {
+        event.setIntegerValueField(.eventSourceUserData, value: postedMarker)
+        event.post(tap: .cghidEventTap)
+    }
+}
+
 struct ClickSequence {
     private var previous: (point: CGPoint, time: TimeInterval)?
     private var held: CGPoint?
@@ -78,11 +102,11 @@ final class LocalMouse {
         case .keyboard(let input):
             guard valid, HostModel.interactiveConsole(),
                   let pair = LocalKeyboard.events(for: input) else { return false }
-            for event in pair { event.post(tap: .cghidEventTap) }
+            for event in pair { HostLocalAction.post(event) }
             return true
         case .rightClick(let p):
             guard valid, let pair = Self.rightClickEvents(at: p, in: bounds) else { return false }
-            for event in pair { event.post(tap: .cghidEventTap) }
+            for event in pair { HostLocalAction.post(event) }
             return true
         case let .wheel(dy, p):
             guard valid, bounds.contains(p), (-360...360).contains(dy),
@@ -90,7 +114,7 @@ final class LocalMouse {
                     wheel1: Int32(-dy), wheel2: 0, wheel3: 0) else { return false }
             event.location = p
             event.flags = []
-            event.post(tap: .cghidEventTap)
+            HostLocalAction.post(event)
             return true
         }
         // A cleanup release may still be required during display removal.
@@ -99,7 +123,7 @@ final class LocalMouse {
                 mouseCursorPosition: point, mouseButton: .left) else { return false }
         event.flags = []
         if kind == .leftMouseDown || kind == .leftMouseUp { event.setIntegerValueField(.mouseEventClickState, value: clickCount) }
-        event.post(tap: .cghidEventTap)
+        HostLocalAction.post(event)
         return true
     }
 }

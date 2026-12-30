@@ -8,7 +8,11 @@ struct ConnectView: View {
     @State private var offline = false
     @State private var scan = false
     @State private var copied = false
+    @State private var showInfo = false
     @State private var forgetting: SavedDevice?
+    @State private var naming: SavedDevice?
+    @State private var draft = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -16,11 +20,14 @@ struct ConnectView: View {
             if offline {
                 Workspace(onExit: { offline = false })
             } else if let image = phone.image {
-                let title = phone.demo ? (phone.controlling ? "模拟控制" : "测试画面") : (phone.controlling ? "可控制 Mac" : "只读观看")
+                let mode = phone.controlling ? "可控制 Mac" : "只读观看"
+                let title = phone.demo ? (phone.controlling ? "模拟控制" : "测试画面")
+                    : phone.connectedAlias.map { (phone.controlling ? "控制 · " : "只读 · ") + $0 } ?? mode
                 let rate = phone.decodedRate.map { "\($0) fps" } ?? "目标 \(phone.targetRate)"
                 let detail = "\(rate) · \(Int(phone.size.width))×\(Int(phone.size.height))"
                 DeskConsole(session: SessionInfo(title: title, detail: detail, connected: true, action: phone.disconnect,
-                                                 supportsRightClick: phone.supportsRightClick, keyboard: phone.keyboardSender),
+                                                 supportsRightClick: phone.supportsRightClick, keyboard: phone.keyboardSender,
+                                                 voice: phone.voiceAction),
                     source: phone.size, cursor: phone.cursor, scroll: phone.scroll, acceptsInput: phone.controlling,
                     send: phone.handle) {
                         VideoSurface(buffer: image)
@@ -31,7 +38,10 @@ struct ConnectView: View {
             } else if phone.busy {
                 VStack(spacing: 20) {
                     ProgressView()
-                    Text(phone.status).font(.headline).multilineTextAlignment(.center).padding(.horizontal).accessibilityIdentifier("connecting")
+                    Text(phone.status).font(.headline).multilineTextAlignment(.center).padding(.horizontal)
+                        .contentTransition(.opacity)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: phone.status)
+                        .accessibilityIdentifier("connecting")
                     if !phone.checking.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(phone.checking, id: \.self) { Text($0) }
@@ -48,17 +58,32 @@ struct ConnectView: View {
         }
         .onAppear { if !offline { phone.browse() } }
         .onChange(of: phase) { _, new in
+            if new == .inactive { phone.pauseVoice() }
             if new == .background { phone.suspend() }
             if new == .active && !offline { phone.browse() }
         }
         .onChange(of: offline) { _, active in
             if active { phone.suspend() } else if phase == .active { phone.browse() }
         }
+        .alert("语音输入", isPresented: Binding(get: { phone.voiceNotice != nil },
+             set: { if !$0 { phone.voiceNotice = nil } })) {
+            Button("知道了") { phone.voiceNotice = nil }
+        } message: { Text(phone.voiceNotice ?? "") }
+        .alert("Mac 备注名", isPresented: Binding(get: { naming != nil },
+            set: { if !$0 { naming = nil } }), presenting: naming) { device in
+            TextField("例如 Mac mini", text: $draft).autocorrectionDisabled()
+            Button("取消", role: .cancel) {}
+            Button("保存") { phone.rename(device, to: draft) }
+                .disabled(!SavedDevice.validAlias(draft))
+        } message: { device in
+            Text("\(device.peer.label)\n仅在这部手机显示，最多 28 字。留空恢复默认名称。")
+        }
         .alert("移除这台 Mac？", isPresented: Binding(get: { forgetting != nil },
             set: { if !$0 { forgetting = nil } }), presenting: forgetting) { device in
             Button("取消", role: .cancel) {}
             Button("移除", role: .destructive) { phone.forget(device) }
-        } message: { _ in Text("需要重新配对才能连接。") }
+        } message: { device in Text("\(device.displayName) · \(device.peer.label)\n仅移除此手机上的记录。要撤销直连，请同时在这台 Mac 移除手机。") }
+        .sheet(isPresented: $showInfo) { NearDeskInfo() }
         .sheet(isPresented: $scan) {
             NavigationStack {
                 InvitationCamera { text in
@@ -131,9 +156,13 @@ struct ConnectView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "display.2").font(.largeTitle).foregroundStyle(.mint)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("NearDesk").font(.largeTitle.bold())
-                            Text("iPhone Duo  ·  同一局域网").foregroundStyle(.secondary)
+                            Text("NearDesk").font(.largeTitle.bold()).minimumScaleFactor(0.7)
+                            Text("点选同一局域网内的 Mac").foregroundStyle(.secondary)
                         }
+                        Spacer(minLength: 0)
+                        Button { showInfo = true } label: {
+                            Image(systemName: "info.circle").font(.title2).frame(width: 44, height: 44)
+                        }.accessibilityLabel("使用帮助、隐私与许可").accessibilityIdentifier("aboutNearDesk")
                     }
                     if !phone.message.isEmpty {
                         Text(phone.message).font(.callout).foregroundStyle(.orange)
@@ -144,42 +173,15 @@ struct ConnectView: View {
                         invitePanel
                     } else {
                         nearbyPanel
-                        if !phone.offlineDevices.isEmpty {
-                            Text("已保存的 Mac").font(.headline)
-                            ForEach(phone.offlineDevices) { device in
-                                HStack(spacing: 10) {
-                                    Button { phone.reconnect(device) } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: "desktopcomputer").font(.title2)
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text("Mac").font(.headline)
-                                                Text(device.peer.label).font(.caption.monospaced())
-                                            }
-                                            Spacer()
-                                            Text("连接").font(.headline)
-                                            Image(systemName: "chevron.right")
-                                        }.padding(14)
-                                    }
-                                    .buttonStyle(.plain).foregroundStyle(.primary)
-                                    .background(.teal.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
-                                    .accessibilityIdentifier("reconnect")
-                                    Button { forgetting = device } label: {
-                                        Image(systemName: "trash").frame(width: 44,height: 44)
-                                    }.accessibilityLabel("移除 Mac")
-                                }
-                            }
-                            Text("附近设备可直接点选。若网络屏蔽发现，请在 Mac 点「等待连接」再连接。")
-                                .foregroundStyle(.secondary).font(.callout)
-                            Divider()
-                        }
+                        Divider()
                         Button {
                             phone.prepare()
                             if let identity = phone.identity { copy(identity) }
                         } label: {
-                            Label("备用配对 · 复制指纹", systemImage: "qrcode").frame(maxWidth: .infinity)
+                            Label("备用配对", systemImage: "qrcode").frame(maxWidth: .infinity)
                         }.buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("prepare")
-                        Toggle("保存已验证的 Mac", isOn: $phone.remember).font(.callout)
-                        Toggle("只有一块屏幕时直接进入", isOn: $phone.automaticSingle)
+                        Toggle("保存配对", isOn: $phone.remember).font(.callout)
+                        Toggle("单屏直接进入", isOn: $phone.automaticSingle)
                             .font(.callout).accessibilityIdentifier("autoSingle")
                     }
                     if !layout.divided { demoButton }
@@ -211,49 +213,87 @@ struct ConnectView: View {
     private var nearbyPanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("附近的 Mac", systemImage: "dot.radiowaves.left.and.right")
+                Label(phone.devices.isEmpty ? "附近的 Mac" : "我的 Mac",
+                      systemImage: "dot.radiowaves.left.and.right")
                     .font(.headline).accessibilityIdentifier("nearbyHeader")
                 Spacer()
                 Button { phone.browse(refresh: true) } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
                 }.accessibilityLabel("重新查找 Mac").accessibilityIdentifier("refreshNearby")
             }
+            ForEach(phone.devices) { device in
+                savedMac(device, online: phone.nearby.contains { $0.pin == device.peer })
+            }
             if !phone.scanNotice.isEmpty {
                 Text(phone.scanNotice).foregroundStyle(.orange).font(.callout)
             } else if phone.nearby.isEmpty {
                 HStack(spacing: 12) {
                     ProgressView()
-                    Text("正在查找… 请在同一 Wi-Fi 的 Mac 打开 NearDesk 并允许发现。")
+                    Text(phone.devices.isEmpty ? "正在查找… 请在 Mac 打开 NearDesk 并允许发现。" :
+                         "正在查找… 也可在 Mac 点「等待连接」，再点上方设备。")
                         .foregroundStyle(.secondary).font(.callout)
                 }
-            } else {
-                ForEach(phone.nearby) { mac in
-                    let saved = phone.devices.first { $0.peer == mac.pin }
-                    HStack(spacing: 8) {
-                    Button { phone.request(mac) } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: "desktopcomputer").font(.title)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(mac.title).font(.headline.monospacedDigit())
-                                Text(saved != nil ? "已保存 · 在线" : "首次连接，在 Mac 上确认")
-                                    .font(.caption)
-                            }
-                            Spacer()
-                            Text("连接").font(.headline)
-                            Image(systemName: "chevron.right")
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent).tint(.teal)
-                    .accessibilityIdentifier("nearbyMac")
-                    if let saved {
-                        Button { forgetting = saved } label: {
-                            Image(systemName: "trash").frame(width: 44, height: 44)
-                        }.accessibilityLabel("移除 Mac")
-                    }
-                    }
+            }
+            if !phone.devices.isEmpty && !phone.newMacs.isEmpty {
+                Text("附近的新 Mac").font(.headline).padding(.top, 6)
+            }
+            ForEach(phone.newMacs, id: \.pin) { mac in
+                Button { phone.request(mac) } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "desktopcomputer").font(.title2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(mac.title).font(.headline.monospacedDigit())
+                            Text("首次连接，在 Mac 核对配对信息").font(.caption)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                 }
+                .buttonStyle(.borderedProminent).tint(.teal)
+                .accessibilityIdentifier("nearbyMac")
+                .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .bottom)))
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: phone.nearby.map(\.pin))
+    }
+
+    private func savedMac(_ device: SavedDevice, online: Bool) -> some View {
+        HStack(spacing: 4) {
+            Button { phone.reconnect(device) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: online ? "desktopcomputer" : "display")
+                        .font(.title2).frame(width: 32)
+                        .foregroundStyle(online ? Color.teal : Color.secondary)
+                        .contentTransition(.symbolEffect(.replace))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(device.displayName).font(.headline).lineLimit(2)
+                        Text(device.peer.label).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    Spacer(minLength: 0)
+                    Text(online ? "在线" : "查找").font(.caption.weight(.semibold))
+                        .foregroundStyle(online ? Color.teal : Color.secondary)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                }
+                .padding(.leading, 12).padding(.vertical, 14).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier(online ? "nearbyMac" : "reconnect")
+            .accessibilityHint("连接这台 Mac")
+            Menu {
+                Button { draft = device.alias ?? ""; naming = device } label: {
+                    Label("修改备注名", systemImage: "pencil")
+                }
+                Button(role: .destructive) { forgetting = device } label: {
+                    Label("移除 Mac", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("管理 " + device.displayName).accessibilityIdentifier("manageMac")
+        }
+        .padding(.trailing, 4)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.teal.opacity(online ? 0.32 : 0), lineWidth: 1))
     }
 
     private var demoButton: some View {

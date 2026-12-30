@@ -14,6 +14,32 @@ final class NearbyTests: XCTestCase {
         return try XCTUnwrap(Nearby.parse(NWTXTRecord(data).dictionary, on: [lan]))
     }
 
+    func testOnlySustainedDiscoveryWaitReportsAProblem() {
+        let reported = expectation(description: "Only the current sustained wait fires")
+        reported.assertForOverFulfill = true
+        let waiting = DiscoveryWait()
+        waiting.schedule(after: 0) { XCTFail("cancelled browser callback") }
+        waiting.cancel()
+        waiting.schedule(after: 0.01) { reported.fulfill() }
+        waiting.schedule(after: 0) { XCTFail("duplicate waiting notification") }
+        wait(for: [reported], timeout: 1)
+    }
+
+    func testMacListPrioritizesSavedPinsBeforeLimitAndCollapsesDuplicates() throws {
+        let identity = try SessionIdentity(.mac)
+        let saved = try Nearby.mac(on: macLAN, identity: identity)
+        let same = try Nearby.mac(on: macLAN, identity: identity)
+        let request = try saved.request(from: SessionIdentity(.phone), on: phoneLAN)
+        let others = try (0..<35).map { _ in try Nearby.mac(on: macLAN, identity: SessionIdentity(.mac)) }
+        let records = others + [request, saved, same]
+        let sorted = Nearby.availableMacs(records, saved: [saved.pin])
+        XCTAssertEqual(sorted.first?.pin, saved.pin)
+        XCTAssertEqual(sorted.count, 32)
+        XCTAssertEqual(Set(sorted.map(\.pin)).count, 32)
+        XCTAssertFalse(sorted.contains(request))
+        XCTAssertEqual(sorted, Nearby.availableMacs(Array(records.reversed()), saved: [saved.pin]))
+    }
+
     func testDiscoverTapAndMatchInvitationFromSystemTXTRecords() throws {
         let phone = try SessionIdentity(.phone), mac = try SessionIdentity(.mac)
         let advertisement = try Nearby.mac(on: macLAN, identity: mac)

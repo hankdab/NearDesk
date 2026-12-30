@@ -56,10 +56,11 @@ final class StreamTests: XCTestCase {
         XCTAssertEqual(smooth.timescale, 60)
         XCTAssertEqual(smooth.maximumInFlight, 4)
         let wire = try Packet.signal(.viewing(smooth, demo: false)).encoded()
-        guard case let .signal(.viewing(received, demo, legacyRightClick, legacyKeyboard)) = try Packet.decode(Data(wire.dropFirst(5)), kind: .signal)
+        guard case let .signal(.viewing(received, demo, legacyRightClick, legacyKeyboard, legacyVoice)) = try Packet.decode(Data(wire.dropFirst(5)), kind: .signal)
         else { return XCTFail("Missing negotiated format") }
         XCTAssertNil(legacyRightClick)
         XCTAssertNil(legacyKeyboard)
+        XCTAssertNil(legacyVoice)
         XCTAssertEqual(received, smooth)
         XCTAssertFalse(demo)
         for bad in [0, -1, 120, Int.max] {
@@ -158,6 +159,37 @@ final class StreamTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(Signal.self, from: encoder.encode(command)), command)
     }
 
+    func testMotionBurstKeepsLastDragBeforeSingleRelease() {
+        var outbox = PointerOutbox()
+        var writes = outbox.submit(.down(2, 2))
+        for i in 0..<5000 { writes += outbox.submit(.drag(i % 512, i % 256)) }
+        XCTAssertEqual(writes, [.down(2, 2), .drag(0, 0)])
+        XCTAssertEqual(outbox.inFlight, 2)
+        writes += outbox.submit(.up)
+        XCTAssertEqual(writes, [.down(2, 2), .drag(0, 0), .drag(4999 % 512, 4999 % 256), .up])
+        for _ in writes { XCTAssertNil(outbox.sent()) }
+        XCTAssertEqual(outbox.inFlight, 0)
+    }
+
+    func testMotionPressureDrainsAndPreservesDiscreteActions() {
+        var outbox = PointerOutbox()
+        XCTAssertEqual(outbox.submit(.hover(1, 2)), [.hover(1, 2)])
+        XCTAssertEqual(outbox.submit(.hover(3, 4)), [.hover(3, 4)])
+        XCTAssertTrue(outbox.submit(.hover(5, 6)).isEmpty)
+        XCTAssertTrue(outbox.submit(.hover(7, 8)).isEmpty)
+        XCTAssertEqual(outbox.sent(), .hover(7, 8))
+        XCTAssertTrue(outbox.submit(.hover(9, 9)).isEmpty)
+        XCTAssertEqual(outbox.submit(.rightClick), [.hover(9, 9), .rightClick])
+        XCTAssertEqual(outbox.submit(.wheel(-12)), [.wheel(-12)])
+        XCTAssertTrue(outbox.submit(.hover(11, 11)).isEmpty)
+        XCTAssertEqual(outbox.flush(), .hover(11, 11)) // before keyboard
+        XCTAssertTrue(outbox.submit(.hover(12, 12)).isEmpty)
+        outbox = PointerOutbox() // revoked
+        XCTAssertNil(outbox.sent())
+        XCTAssertNil(outbox.flush())
+        XCTAssertEqual(outbox.submit(.hover(1, 1)), [.hover(1, 1)])
+    }
+
     func testCleanupAndStaleGrant() {
         var events: [LocalPointer] = []
         let gate = ControlGate(format: format, display: display) { events.append($0) }
@@ -244,6 +276,7 @@ final class StreamTests: XCTestCase {
                     XCTAssertTrue(demo)
                     XCTAssertTrue(view.supportsRightClick)
                     XCTAssertTrue(view.supportsKeyboard)
+                    XCTAssertFalse(view.supportsVoice)
                     XCTAssertNil(view.keyboardSender())
                     peer.send(.keyboard(UUID(), .text("no grant")))
                     view.send(.rightClick)

@@ -9,6 +9,15 @@ test-duo:
 	swiftc Shared/Desktop.swift Shared/Duo.swift Tests/main.swift -o .build/check
 	.build/check
 
+.PHONY: test-voice
+test-voice:
+	mkdir -p .build
+	swiftc -parse-as-library -swift-version 5 -D NEARDESK_OFFLINE_VOICE \
+		-target $$(uname -m)-apple-macosx15.2 -module-name VoiceOffline \
+		$(addprefix Kit/Sources/NearDeskKit/,DeskError.swift Session.swift KeyboardInput.swift Voice.swift Packet.swift) \
+		Phone/MicrophoneFramer.swift Host/Services/VoiceProcessing.swift Lab/VoiceOffline.swift -o .build/voice-offline
+	.build/voice-offline
+
 BUILD = xcodebuild -quiet -project NearDesk.xcodeproj -scheme NearDesk -derivedDataPath .build/ios
 simulator:
 	@test -n "$(SIM)" || (echo "Set SIM to an iPhone simulator UDID"; exit 1)

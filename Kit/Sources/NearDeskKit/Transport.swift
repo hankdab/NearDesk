@@ -17,12 +17,29 @@ public final class Peer {
         accepting && ready && !done ? expectedPhone : nil
     }
     private var done = false
+    // A live LAN session already authenticated both keys by the time
+    // this is queried. Read the existing owner + peer records, never create
+    // an identity, change a trust decision, or enable loopback fixtures.
+    private let localKey: Fingerprint
+    private let lan: Bool
+    private var expectedMac: Fingerprint?
+    func isSavedPair(in book: DeviceBook) -> Bool {
+        guard ready, !done, lan, book.role == (accepting ? .mac : .phone),
+              let pin = accepting ? authenticatedPhone : expectedMac,
+              let devices = try? book.list() else { return false }
+        return devices.contains { $0.owner == localKey && $0.peer == pin }
+    }
+
+    var hasAudioCapacity: Bool { !accepting && ready && !done && pending < 4 }
+    var allowsVoiceNegotiation: Bool { lan && ready && !done }
     private var pending = 0
     private var timer: DispatchSourceTimer?
     private var lastHeard = ProcessInfo.processInfo.systemUptime
     private var lastPing = ProcessInfo.processInfo.systemUptime
 
-    init(socket: NWConnection, identity: SessionIdentity) {
+    init(socket: NWConnection, identity: SessionIdentity, local: LocalAddress) {
+        localKey = identity.fingerprint
+        lan = LocalAddress.isPrivate(local.ip)
         self.socket = socket
         expiry = identity.expires
         accepting = identity.role == .mac
@@ -41,7 +58,9 @@ public final class Peer {
             throw DeskError.invitation
         }
         let socket = NWConnection(host: .ipv4(ip), port: port, using: identity.parameters(peer: invitation.mac, local: local))
-        return Peer(socket: socket, identity: identity)
+        let peer = Peer(socket: socket, identity: identity, local: local)
+        peer.expectedMac = invitation.mac
+        return peer
     }
 
     public func start() {
@@ -204,7 +223,7 @@ public final class PairingWindow {
                 connection.cancel()
                 return
             }
-            let peer = Peer(socket: connection, identity: identity)
+            let peer = Peer(socket: connection, identity: identity, local: local)
             peer.expectedPhone = phone
             candidate = peer
             peer.onClose = { [weak self] _ in self?.candidate = nil }

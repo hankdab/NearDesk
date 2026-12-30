@@ -6,13 +6,224 @@ import CoreVideo
 import Security
 @testable import NearDeskKit
 
+final class VoiceRingTests: XCTestCase {
+    func testJitterPrefillRearmsAfterUnderflowAndDiscardsOnStop() {
+        let ring = VoiceRing(capacity: 10, prefill: 4)
+        func push(_ values: [Float]) {
+            values.withUnsafeBufferPointer { ring.push($0.baseAddress!, count: values.count) }
+        }
+        func read() -> [Float] {
+            var left = Array(repeating: Float.nan, count: 2), right = left
+            ring.render(left: &left, right: &right, frames: 2)
+            XCTAssertEqual(left, right)
+            return left
+        }
+        push([1, 2])
+        XCTAssertEqual(read(), [0, 0])
+        XCTAssertEqual(ring.counters.queued, 2)
+        push([3, 4])
+        XCTAssertEqual(read(), [1, 2])
+        XCTAssertEqual(read(), [3, 4])
+        XCTAssertEqual(read(), [0, 0])
+        XCTAssertEqual(ring.underruns, 1)
+        push([5, 6])
+        XCTAssertEqual(read(), [0, 0])
+        push([7, 8])
+        XCTAssertEqual(read(), [5, 6])
+        ring.close()
+        XCTAssertEqual(read(), [0, 0])
+        XCTAssertEqual(ring.counters.queued, 0)
+    }
+
+    func testNewestSamplesStereoSilenceAndShutdown() {
+        let ring = VoiceRing(capacity: 4)
+        func write(_ values: [Float]) {
+            values.withUnsafeBufferPointer { ring.push($0.baseAddress!, count: values.count) }
+        }
+        func read(_ count: Int) -> [Float] {
+            var left = Array(repeating: Float.nan, count: count), right = left
+            ring.render(left: &left, right: &right, frames: count)
+            XCTAssertEqual(left, right)
+            return left
+        }
+        XCTAssertEqual(read(2), [0, 0])
+        XCTAssertEqual(ring.drains, 0)
+        write([1, 2, 3])
+        XCTAssertEqual(read(1), [1])
+        write([4, 5, 6])
+        XCTAssertEqual(read(5), [3, 4, 5, 6, 0])
+        XCTAssertEqual(ring.drains, 2)
+        write([7, 8])
+        ring.close()
+        ring.close()
+        write([9])
+        XCTAssertEqual(read(3), [0, 0, 0])
+        XCTAssertEqual(ring.drains, 2)
+    }
+
+    func testActualConverterWithOfflineMonoToneAtBothRates() throws {
+        let silence = Data(repeating: 0, count: VoicePCM.bytes)
+        XCTAssertThrowsError(try VoiceResampler(rate: 96_000))
+        for rate in [44_100, 48_000] {
+            let converter = try VoiceResampler(rate: Double(rate))
+            defer { converter.clear() }
+            XCTAssertFalse(converter.convert(Data(silence.dropFirst())) { _, _ in
+                XCTFail("short input was consumed")
+                return true
+            })
+            var tone = Data(capacity: VoicePCM.bytes)
+            for i in 0..<VoicePCM.samples {
+                // 20 cycles of 1 kHz, half scale at 16 kHz; repeats seamlessly.
+                let sample = Int((16384 * sin(2 * Double.pi * Double(i) / 16)).rounded())
+                tone.append(UInt8(truncatingIfNeeded: sample))
+                tone.append(UInt8(truncatingIfNeeded: sample >> 8))
+            }
+            let ring = VoiceRing(capacity: rate / 10)
+            var output = [Float]()
+            for _ in 0..<50 {
+                XCTAssertTrue(converter.convert(tone) { samples, count in
+                    guard count <= rate / 10 else { return false }
+                    ring.push(samples, count: count)
+                    var left = Array(repeating: Float.zero, count: count)
+                    var right = left
+                    ring.render(left: &left, right: &right, frames: count)
+                    XCTAssertEqual(left, right)
+                    output += left
+                    return true
+                })
+            }
+            // Allow up to one block for the system resampler's startup latency.
+            XCTAssertLessThanOrEqual(abs(rate - output.count), rate / 50)
+            XCTAssertEqual(ring.counters.consumed, UInt64(output.count))
+            XCTAssertEqual(ring.counters.dropped, 0)
+            XCTAssertTrue(output.allSatisfy { $0.isFinite && abs($0) <= 1 })
+            let stable = output.dropFirst(rate / 10)
+            guard !stable.isEmpty else { XCTFail("no samples"); continue }
+            let energy = stable.reduce(0.0) { $0 + Double($1 * $1) }
+            XCTAssertEqual(sqrt(energy / Double(stable.count)), 0.354, accuracy: 0.03)
+            let crossings = zip(stable, stable.dropFirst()).filter { $0.0 <= 0 && $0.1 > 0 }.count
+            XCTAssertEqual(Double(crossings * rate) / Double(stable.count), 1000, accuracy: 4)
+            ring.close()
+            let next = try VoiceResampler(rate: Double(rate))
+            XCTAssertTrue(next.convert(silence) { samples, count in
+                UnsafeBufferPointer(start: samples, count: count).allSatisfy { $0 == 0 }
+            })
+            next.clear()
+        }
+    }
+
+    func testRenderCountsExcludeInsertedZerosAndTrackOverflow() {
+        let ring = VoiceRing(capacity: 4)
+        var left = Array(repeating: Float.nan, count: 8)
+        var right = left
+        ring.render(left: &left, right: &right, frames: 8)
+        XCTAssertEqual(ring.counters, .init(consumed: 0, dropped: 0, queued: 0))
+        let data: [Float] = [0, 1, 0.5, -0.5]
+        data.withUnsafeBufferPointer { ring.push($0.baseAddress!, count: 4) }
+        ring.render(left: &left, right: &right, frames: 1)
+        XCTAssertEqual(ring.counters, .init(consumed: 1, dropped: 0, queued: 3))
+        data.withUnsafeBufferPointer { ring.push($0.baseAddress!, count: 4) }
+        XCTAssertEqual(ring.counters, .init(consumed: 1, dropped: 3, queued: 4))
+        ring.render(left: &left, right: &right, frames: 8)
+        XCTAssertEqual(left, data + [0, 0, 0, 0])
+        XCTAssertEqual(left, right)
+        ring.close()
+        ring.render(left: &left, right: &right, frames: 8)
+        XCTAssertEqual(ring.counters, .init(consumed: 5, dropped: 3, queued: 0))
+        XCTAssertEqual(left, Array(repeating: 0, count: 8))
+    }
+
+    func testDevicePreflightRejectsMissingAmbiguousOrSharedOutput() {
+        func check(_ target: UInt32?, _ rate: Double?, _ output: UInt32?, _ effects: UInt32?) -> VoiceDevice.Readiness {
+            VoiceDevice.check(target: target, rate: rate, output: output, effects: effects)
+        }
+        XCTAssertTrue(VoiceDevice.missingDeviceHint(driverFolderVisible: true).contains("勿重复安装"))
+        XCTAssertTrue(VoiceDevice.missingDeviceHint(driverFolderVisible: false).contains("未见"))
+        XCTAssertEqual(check(nil, 48000, 1, 1), .absent)
+        XCTAssertEqual(check(0, 48000, 1, 1), .absent)
+        XCTAssertEqual(check(7, nil, 1, 1), .unknown)
+        XCTAssertEqual(check(7, 48000, nil, 1), .unknown)
+        XCTAssertEqual(check(7, 48000, 1, 0), .unknown)
+        XCTAssertEqual(check(7, 48000, 7, 1), .conflict)
+        XCTAssertEqual(check(7, 48000, 1, 7), .conflict)
+        XCTAssertEqual(check(7, 96000, 1, 2), .format)
+        XCTAssertEqual(check(7, .nan, 1, 2), .format)
+        XCTAssertEqual(check(7, 44100, 1, 2), .ready(44100))
+        XCTAssertEqual(check(7, 48000, 1, 1), .ready(48000))
+    }
+
+    func testProcessEvidenceDoesNotAssumeCurrentDefaultOrHelperIsSkydive() {
+        typealias Item = SkydiveRoute.Observation
+        func verify(_ items: [Item], _ target: UInt32? = 7) -> SkydiveRoute.Result {
+            SkydiveRoute.classify(items, target: target, system: 8)
+        }
+        let usb = Item(role: .main, activity: .active([8]))
+        let main = Item(role: .main, activity: .active([7]))
+        let helper = Item(role: .helper, activity: .active([7]))
+        let idle = Item(role: .main, activity: .idle)
+        let unknown = Item(role: .helper, activity: .unknown)
+        XCTAssertEqual(verify([]), .absent)
+        XCTAssertEqual(verify([idle]), .idle)
+        XCTAssertEqual(verify([main, unknown]), .unknown)
+        XCTAssertEqual(verify([main, main]), .ambiguous)
+        XCTAssertEqual(SkydiveRoute.describe(.main, in: [main, unknown], target: 7, system: 8), "2ch")
+        XCTAssertEqual(SkydiveRoute.describe(.helper, in: [main, unknown], target: 7, system: 8), "未知")
+        XCTAssertEqual(SkydiveRoute.describe(.main, in: [main], target: 7, system: 7), "2ch（默认）")
+        XCTAssertEqual(SkydiveRoute.describe(.helper, in: [main], target: 7, system: 7), "未发现")
+        XCTAssertEqual(SkydiveRoute.describe(.main, in: [usb], target: nil, system: 8), "当前系统输入")
+        XCTAssertEqual(verify([Item(role: .main, activity: .active([]))]), .unknown)
+        XCTAssertEqual(verify([Item(role: .main, activity: .active([0]))]), .unknown)
+        XCTAssertEqual(verify([helper]), .helper)
+        XCTAssertEqual(verify([idle, helper]), .helper)
+        XCTAssertEqual(verify([usb, helper]), .ambiguous)
+        XCTAssertEqual(verify([Item(role: .main, activity: .active([7, 8]))]), .ambiguous)
+        XCTAssertEqual(verify([main, helper]), .target)
+        XCTAssertEqual(verify([main]), .target)
+        XCTAssertEqual(verify([usb]), .other)
+        XCTAssertEqual(verify([usb], nil), .systemInput)
+        XCTAssertEqual(verify([main], nil), .unclassified)
+        XCTAssertEqual(SkydiveRoute.defaultMatch([idle], system: 7), "")
+        XCTAssertTrue(SkydiveRoute.defaultMatch([usb], system: 8).contains("一致"))
+        XCTAssertTrue(SkydiveRoute.defaultMatch([main], system: 8).contains("不同"))
+    }
+
+    func testLocalDiagnosticsRejectMissingAndHostPostedEvents() {
+        let marker = HostLocalAction.postedMarker
+        XCTAssertFalse(HostLocalAction.permits(source: nil, userData: 0, host: 54))
+        XCTAssertFalse(HostLocalAction.permits(source: 0, userData: nil, host: 54))
+        XCTAssertFalse(HostLocalAction.permits(source: 54, userData: 0, host: 54))
+        XCTAssertFalse(HostLocalAction.permits(source: 0, userData: marker, host: 54))
+        XCTAssertFalse(HostLocalAction.permits(source: -1, userData: 0, host: 54))
+        XCTAssertTrue(HostLocalAction.permits(source: 0, userData: 0, host: 54))
+    }
+
+    func testVoiceRequiresEveryLiveControlCondition() {
+        for flags in 0..<32 {
+            let result = HostModel.permitsVoice(watching: flags & 1 != 0, demo: flags & 2 != 0,
+                controlling: flags & 4 != 0, liveGrant: flags & 8 != 0, rememberedPeer: flags & 16 != 0)
+            XCTAssertEqual(result, flags == 29)
+        }
+    }
+
+    func testIdleHostNeverApprovesAudio() {
+        let model = HostModel()
+        model.stopVoice()
+        XCTAssertEqual(model.voicePhase, .off)
+        XCTAssertNil(model.voiceRequest)
+        XCTAssertEqual(model.voiceLevel, 0)
+        XCTAssertFalse(model.hasActivity)
+        XCTAssertFalse(model.controlling)
+    }
+}
+
 final class HostFlowTests: XCTestCase {
     @MainActor func testAccessibilityToggleIsNotAControlGrant() {
         var permitted = false
         var general = false
         var prompts = 0
         let access = ControlAccess(canPost: { permitted }, accessibility: { general }, ask: { prompts += 1 })
-        let model = HostModel(access: access)
+        let model = HostModel(access: access,
+            screenAccess: ScreenAccess(allowed: { false }, request: { XCTFail("unexpected request") }, displays: { [] }))
         model.checkPermission()
         XCTAssertEqual(model.permission, .needsPermission)
         XCTAssertEqual(prompts, 0)
@@ -542,6 +753,8 @@ final class DirectSessionTests: XCTestCase {
         f.arm()
         let viewer = try connect(f, phone: f.phone, expectControl: true)
         XCTAssertEqual(f.screen.captures, 1)
+        XCTAssertFalse(viewer.supportsVoice) // no production audio on test loopback
+        XCTAssertEqual(f.host.voicePhase, .off)
         let drag = expectation(description: "drag recorded")
         let release = expectation(description: "release on disconnect")
         f.pointer.received = { event in

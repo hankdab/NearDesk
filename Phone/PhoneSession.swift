@@ -1,6 +1,7 @@
 import SwiftUI
 import NearDeskKit
 import CoreImage
+import AVFAudio
 
 final class PhoneSession: ObservableObject {
     @Published var identity: SessionIdentity?
@@ -18,20 +19,161 @@ final class PhoneSession: ObservableObject {
         didSet { UserDefaults.standard.set(automaticSingle, forKey: "NearDesk.automaticSingle") }
     }
 
+    // The control grant is necessary, but never starts a microphone.
+    @Published private(set) var voiceAvailable = false
+    @Published private(set) var voiceState = PhoneVoiceState.off
+    @Published var voiceNotice: String?
+    private var voiceRequest: VoiceRequest?
+    private var microphone: PhoneMicrophone?
+    private var permissionCheck: UUID?
+
+    var voiceAction: PhoneVoiceAction? {
+        guard voiceAvailable, controlling, !demo, image != nil else { return nil }
+        return PhoneVoiceAction(state: voiceState, choose: requestVoice, stop: stopVoice)
+    }
+
+    private func requestVoice(_ route: VoiceRoute) {
+        guard voiceAvailable, controlling, !demo, image != nil, let view = session,
+              voiceRequest == nil, permissionCheck == nil, UIApplication.shared.applicationState == .active,
+              view.canAskForVoice(in: book) else { return }
+        voiceNotice = nil
+        // Consent to an OS permission alone never starts a recording. Even
+        // a late callback can only show an explanation for the same session.
+        guard !route.usesMicrophone || AVAudioApplication.shared.recordPermission == .granted else {
+            let check = UUID()
+            permissionCheck = check
+            AVAudioApplication.requestRecordPermission { [weak self, weak view] granted in
+                DispatchQueue.main.async {
+                    guard let self, let view, self.session === view, self.permissionCheck == check else { return }
+                    self.permissionCheck = nil
+                    self.voiceNotice = granted ? "权限已就绪，尚未开麦。请再点麦克风，选择本次用途。"
+                        : "没有麦克风权限，未采集声音。可在 iPhone 的隐私设置中允许 NearDesk 使用麦克风。"
+                }
+            }
+            return
+        }
+        let request = VoiceRequest(route: route)
+        voiceRequest = request
+        voiceState = .waiting
+        if !view.beginVoice(request, in: book), voiceRequest == request {
+            voiceEnded(.declined)
+        }
+    }
+
+    func stopVoice() {
+        guard voiceRequest != nil else { return }
+        session?.endVoice()
+        resetVoice()
+    }
+
+    func pauseVoice() {
+        guard voiceRequest != nil else { return }
+        session?.endVoice(.interrupted)
+        resetVoice()
+    }
+
+    private func resetVoice() {
+        voiceRequest = nil
+        let previous = microphone
+        microphone = nil
+        previous?.stop()
+        voiceState = .off
+    }
+
+    private func voiceEnded(_ reason: VoiceEnd) {
+        guard let request = voiceRequest else { return }
+        resetVoice()
+        if request.route == .probe {
+            switch reason {
+            case .stopped: break
+            case .invalid: voiceNotice = "合成帧不匹配，自检未通过。"
+            case .timeout: voiceNotice = "合成帧或回执超时，自检未完成。"
+            case .declined: voiceNotice = "Mac 未允许本次自检。"
+            default: voiceNotice = "自检中断，未采集声音。"
+            }
+            return
+        }
+        switch reason {
+        case .declined: voiceNotice = "无法开启语音。请检查两端已保存配对并允许控制。"
+        case .unavailable:
+            voiceNotice = request.route == .blackHole2ch
+                ? "Mac 无法安全使用 BlackHole 2ch，未改用扬声器。可另选「仅测电平」。"
+                : "Mac 暂时无法接收，麦克风已关闭。"
+        case .timeout: voiceNotice = "语音连接超时，麦克风已关闭。"
+        case .invalid: voiceNotice = "语音数据异常，麦克风已关闭。"
+        case .interrupted: voiceNotice = "手机不在前台、音频中断或内建麦克风不可用，语音已停止。"
+        case .stopped: break
+        }
+    }
+
+    private func connectVoice(to view: ViewingSession) {
+        view.onVoiceEnd = { [weak self, weak view] reason in
+            guard let self, let view, self.session === view else { return }
+            self.voiceEnded(reason)
+        }
+        view.onVoiceAllowed = { [weak self, weak view] request in
+            guard let self, let view, self.session === view, self.voiceRequest == request else { return }
+            guard self.voiceState == .waiting, self.remember, self.controlling, !self.demo,
+                  UIApplication.shared.applicationState == .active,
+                  view.canAskForVoice(in: self.book) else { view.endVoice(.interrupted); return }
+            guard request.route.usesMicrophone else {
+                self.voiceState = .received(.probe)
+                return
+            }
+            let mic = PhoneMicrophone()
+            self.microphone = mic
+            mic.onFrame = { [weak self, weak view] data in
+                guard let self, let view, self.session === view, self.voiceRequest == request,
+                      self.controlling, !self.demo else { return }
+                guard UIApplication.shared.applicationState == .active else { self.pauseVoice(); return }
+                view.sendVoice(data, for: request)
+            }
+            mic.onFailure = { [weak self, weak view] in
+                guard let self, let view, self.session === view, self.voiceRequest == request else { return }
+                view.endVoice(.interrupted)
+            }
+            do {
+                self.voiceState = .sending
+                try mic.start()
+            } catch {
+                if self.voiceRequest == request { view.endVoice(.interrupted) }
+            }
+        }
+        view.onProbeComplete = { [weak self, weak view] in
+            guard let self, let view, self.session === view, self.voiceRequest == nil else { return }
+            self.voiceNotice = "传输自检通过，Mac 已逐帧核对并回执 150/150。未开麦，未验证音频设备或 Skydive。"
+        }
+        view.onVoiceConfirmed = { [weak self, weak view] request in
+            guard let self, let view, self.session === view, self.voiceRequest == request,
+                  self.voiceState == .sending else { return }
+            self.voiceState = .received(request.route)
+        }
+    }
+
     func selectDisplay(_ option: DisplayOption) {
         guard busy, image == nil, displayOptions.contains(option), let session else { return }
         displayOptions = []
         status = "正在打开所选屏幕"
         if !session.selectDisplay(option.id) { disconnect() }
     }
+    @Published private(set) var connectedAlias: String?
     @Published private(set) var decodedRate: Int?
     private(set) var targetRate = 30
     private var rateTimer: Timer?
     private var pictureCount = 0
     private var awaitedDevice: SavedDevice?
 
-    var offlineDevices: [SavedDevice] {
-        devices.filter { device in !nearby.contains { $0.pin == device.peer } }
+    var newMacs: [Nearby] {
+        let known = Set(devices.map(\.peer))
+        return nearby.filter { !known.contains($0.pin) }
+    }
+
+    func rename(_ device: SavedDevice, to name: String) {
+        guard !busy, identity == nil, devices.contains(device) else { return }
+        do {
+            devices = try book.rename(device, to: name)
+            message = ""
+        } catch { message = "未能保存名称。请重新打开 NearDesk 并检查钥匙串。" }
     }
 
     private func trackRate() {
@@ -83,6 +225,7 @@ final class PhoneSession: ObservableObject {
             let hint = "请在「设置 → NearDesk」允许本地网络，并确认两端连在同一 Wi-Fi。"
             if lookup != nil { fail(hint) } else { scanNotice = hint }
         }
+        discovery.onBrowserReady = { [weak self] in self?.scanNotice = "" }
         discovery.onChange = { [weak self] items in self?.discovered(items) }
         discovery.browse(.mac)
     }
@@ -117,9 +260,7 @@ final class PhoneSession: ObservableObject {
             }
             return
         }
-        var seen = Set<UUID>()
-        nearby = Array(items.filter { $0.kind == .available && seen.insert($0.id).inserted }
-            .sorted { $0.title < $1.title }.prefix(32))
+        nearby = Nearby.availableMacs(items, saved: Set(devices.map(\.peer)))
         if !nearby.isEmpty { scanNotice = "" }
         if let target = awaitedDevice, let match = nearby.first(where: { $0.pin == target.peer }) {
             requestTimeout?.cancel()
@@ -145,7 +286,7 @@ final class PhoneSession: ObservableObject {
             lookup = (offer, request)
             busy = true
             message = ""
-            status = saved == nil ? "在 Mac 核对以下两行，点「一致，确认配对」" : "正在连接已保存的 Mac"
+            status = saved == nil ? "在 Mac 核对以下两行，点「一致，配对」" : "正在连接 " + (saved?.displayName ?? "Mac")
             let labels = ["Mac     \(offer.pin.label)", "iPhone  \(phone.fingerprint.label)"]
             if saved == nil { checking = labels }
             else {
@@ -184,7 +325,8 @@ final class PhoneSession: ObservableObject {
         if scanning {
             awaitedDevice = device
             busy = true
-            status = "正在查找已保存的 Mac"
+            message = ""
+            status = "正在查找 " + device.displayName
             let fallback = DispatchWorkItem { [weak self] in
                 guard let self, awaitedDevice == device else { return }
                 awaitedDevice = nil
@@ -204,7 +346,6 @@ final class PhoneSession: ObservableObject {
             try book.verify(device, identity: local)
             let destination = try device.destination(for: local)
             let peer = try Peer.connect(destination, identity: local)
-            remember = true
             identity = local
             start(peer, confirmed: destination)
         } catch { message = error.localizedDescription }
@@ -264,7 +405,9 @@ final class PhoneSession: ObservableObject {
         stopDiscovery()
         saveFailure = false
         let view = ViewingSession(peer: peer)
+        connectedAlias = nil
         session = view
+        connectVoice(to: view)
         busy = true
         status = "正在验证 Mac 身份"
         message = ""
@@ -293,7 +436,10 @@ final class PhoneSession: ObservableObject {
         view.onPicture = { [weak self] frame in
             guard let self else { return }
             let first = image == nil
-            if first { trackRate() } else { pictureCount += 1 }
+            if first {
+                trackRate()
+                if let mac = confirmed?.mac { connectedAlias = devices.first { $0.peer == mac }?.alias }
+            } else { pictureCount += 1 }
             image = frame
             if first, remember, let confirmed, let identity {
                 do {
@@ -306,14 +452,20 @@ final class PhoneSession: ObservableObject {
             guard let self, let view, session === view else { return }
             keyboardSender = allowed ? view.keyboardSender() : nil
             controlling = allowed
+            voiceAvailable = allowed && remember && !demo && view.canAskForVoice(in: book)
+            if !allowed {
+                permissionCheck = nil
+                resetVoice()
+            }
         }
-        view.onClose = { [weak self] reason in
-            guard let self else { return }
+        view.onClose = { [weak self, weak view] reason in
+            guard let self, let view, session === view else { return }
             if message.isEmpty {
                 if image == nil && (reason == .transport || reason == .timeout) {
-                    message = "连接未成功。请在 Mac 打开 NearDesk，回到「附近的 Mac」重新点选。"
+                    message = "连接未成功。确认两端在同一局域网，打开 Mac 端后重新点选。"
                 } else { message = reason.localizedDescription }
             }
+            if voiceAvailable { message += " 麦克风已关。" }
             if saveFailure { message += " 本次未能保存 Mac，请检查钥匙串。" }
             clear()
         }
@@ -321,6 +473,10 @@ final class PhoneSession: ObservableObject {
     }
 
     private func clear() {
+        permissionCheck = nil
+        voiceNotice = nil
+        voiceAvailable = false
+        resetVoice()
         stopDiscovery()
         session?.onClose = { _ in }
         session = nil
@@ -328,6 +484,7 @@ final class PhoneSession: ObservableObject {
         rateTimer?.invalidate()
         rateTimer = nil
         decodedRate = nil
+        connectedAlias = nil
         controlling = false
         keyboardSender = nil
         image = nil
@@ -340,7 +497,7 @@ final class PhoneSession: ObservableObject {
 
     func disconnect() {
         guard busy else { return }
-        message = devices.isEmpty ? "已断开。" : "已断开。点选 Mac 即可重新连接。"
+        message = voiceAvailable ? "已断开，麦克风已关。" : "已断开。"
         session?.onClose = { _ in }
         session?.stop()
         clear()

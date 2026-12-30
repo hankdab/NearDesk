@@ -18,6 +18,24 @@ public struct Nearby: Identifiable, Equatable {
     public private(set) var requestsLeaf = false
 
     public var title: String { "Mac · " + String(pin.value.prefix(6)) }
+    /// A discovery record is a hint, never an authorization. Prioritize saved
+    /// peers before the UI limit and collapse duplicate announcements by full pin.
+    public static func availableMacs(_ items: [Nearby], saved: Set<Fingerprint>) -> [Nearby] {
+        let offers = items.filter { $0.kind == .available }.sorted {
+            let a = saved.contains($0.pin), b = saved.contains($1.pin)
+            if a != b { return a }
+            if $0.pin != $1.pin { return $0.pin.value < $1.pin.value }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+        var seen = Set<Fingerprint>()
+        var result = [Nearby]()
+        for offer in offers where seen.insert(offer.pin).inserted {
+            result.append(offer)
+            if result.count == 32 { break }
+        }
+        return result
+    }
+
     public var expired: Bool { deadline.map { $0 <= Date() } ?? false }
 
     public static func mac(on local: LocalAddress, identity: SessionIdentity) throws -> Nearby {
@@ -146,6 +164,33 @@ extension LocalAddress {
     }
 }
 
+/// NWBrowser may briefly wait while Wi-Fi and Bonjour settle. This delay
+/// only applies to discovery, never to TLS, control, or microphone teardown.
+final class DiscoveryWait {
+    private var ticket: UUID?
+    private var task: DispatchWorkItem?
+
+    func schedule(after delay: TimeInterval = 2, report: @escaping () -> Void) {
+        guard ticket == nil else { return }
+        let id = UUID()
+        ticket = id
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, ticket == id else { return }
+            cancel()
+            report()
+        }
+        task = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    func cancel() {
+        ticket = nil
+        task?.cancel()
+        task = nil
+    }
+    deinit { task?.cancel() }
+}
+
 /// TXT-only discovery over the system's local mDNS service. Never creates a
 /// TCP or UDP listener. DNS-SD is scoped to a single local hardware interface.
 public final class NearbyService {
@@ -158,12 +203,15 @@ public final class NearbyService {
     public var onPublished: () -> Void = {}
     private var registered: DNSServiceRef?
     private var browser: NWBrowser?
+    private let waiting = DiscoveryWait()
+    public var onBrowserReady: () -> Void = {}
     private var published: Nearby?
     private var registrationIndex: UInt32?
 
     public init() {}
 
     public func browse(_ source: Source) {
+        waiting.cancel()
         browser?.cancel()
         let params = NWParameters()
         params.prohibitedInterfaceTypes = [.cellular]
@@ -173,7 +221,17 @@ public final class NearbyService {
         scan.stateUpdateHandler = { [weak self, weak scan] state in
             guard let self, let scan, browser === scan else { return }
             switch state {
-            case .failed, .waiting: onProblem()
+            case .waiting:
+                waiting.schedule { [weak self, weak scan] in
+                    guard let self, let scan, browser === scan else { return }
+                    onProblem()
+                }
+            case .ready:
+                waiting.cancel()
+                onBrowserReady()
+            case .failed:
+                waiting.cancel()
+                onProblem()
             default: break
             }
         }
@@ -240,6 +298,7 @@ public final class NearbyService {
     }
 
     public func stop() {
+        waiting.cancel()
         browser?.cancel()
         browser = nil
         unpublish()
