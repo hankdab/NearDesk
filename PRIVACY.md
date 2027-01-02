@@ -1,6 +1,6 @@
 # NearDesk 隐私说明
 
-适用于 iPhone 与 Mac 0.12.0。此说明涵盖 NearDesk 自身，不代替下游语音、会议或录音软件的隐私说明。
+适用于 iPhone 与 Mac 0.12.0，以及 NearDesk Duo 和 NearDesk Host 1.0。此说明涵盖 NearDesk 自身，不代替下游语音、会议或录音软件的隐私说明。
 
 ## 传输到哪里
 
