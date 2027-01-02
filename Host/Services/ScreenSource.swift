@@ -45,11 +45,7 @@ struct ScreenAccess {
     var request: () -> Void = { _ = CGRequestScreenCaptureAccess() }
     var displays: () -> [ChosenDisplay] = ChosenDisplay.active
 
-    static func settings() {
-        if let page = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(page)
-        }
-    }
+    static func settings() { ControlAccess.settings() }
 }
 
 protocol DisplaySource: AnyObject {

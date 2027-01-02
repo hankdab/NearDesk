@@ -14,7 +14,11 @@ Native remote desktop for iPhone Duo and Mac, with a [HarmonyOS phone preview](H
 
 *上图为此前 Duo 模拟器的合成示例，0.12.0 的首页已调整。*
 
-## Apple 端 0.12.0 · 构建 12
+## NearDesk 1.0 · iPhone 构建 13，Mac 构建 14
+
+[Mac 源码](https://github.com/hankdab/NearDesk/releases/tag/mac-v1.0.0) · [iPhone / Duo 源码](https://github.com/hankdab/NearDesk/releases/tag/ios-v1.0.0) · [支持](SUPPORT.md)
+
+两个标签对应同一工程。下载任一源码包即可在 Xcode 中分别构建两端。Mac 端启用 App Sandbox，并按系统版本提示如何授权发送输入事件。只读观看无需控制权限。请在不含私人信息的窗口中先验证操作，确认撤销控制后鼠标与键盘停止响应远程输入。
 
 iPhone 可保存多台 Mac 并设置本机备注。控制期间，手机可按次主动发送语音或执行不开麦的自检。Mac 仍可撤销控制和随时断开。此版本提供源码供自行构建，遵循仓库自定义许可证。没有随源码分发签名、通用安装包或音频驱动。
 
@@ -74,10 +78,10 @@ iPhone 可保存多台 Mac 并设置本机备注。控制期间，手机可按�
 
 ## 从源码构建
 
-需要 Apple Silicon Mac、完整 Xcode 和对应 SDK。iPhone 和 Mac 0.12.0 使用 Xcode 27.2 构建，部署目标为 macOS 15.2 和 iOS 17.0。折叠布局 API 需要 iOS 27.1 或更新 SDK。已有共享的 Xcode 工程与 scheme。首次构建需解析 Swift Package 依赖。
+需要 Apple Silicon Mac、完整 Xcode 和对应 SDK。iPhone 和 Mac 1.0 使用 Xcode 27.2 构建，部署目标为 macOS 15.2 和 iOS 17.0。折叠布局 API 需要 iOS 27.1 或更新 SDK。已有共享的 Xcode 工程与 scheme。首次构建需解析 Swift Package 依赖。
 
 ```sh
-git clone https://github.com/hankdab/NearDesk.git
+git clone --branch mac-v1.0.0 --single-branch https://github.com/hankdab/NearDesk.git
 cd NearDesk
 open NearDesk.xcodeproj
 ```
@@ -86,6 +90,10 @@ open NearDesk.xcodeproj
 - **iPhone** 选择 `NearDesk` 和自己的设备，在 Signing & Capabilities 中选择自己的开发团队，按需配置唯一的 Bundle Identifier 后运行。项目没有附带开发证书、设备描述文件或签名安装包。
 - 只想看看布局时，在装有 Duo 模拟器的 Mac 上执行 `make duo`，点「试用离线桌面」。如修改了 `project.yml` 或新增源文件，用 XcodeGen 的 `xcodegen generate` 重新生成项目。
 - 仓库中的命令行检查按默认 Bundle Identifier 执行。自定义标识时，也要同步更新相应的构建校验、钥匙串服务和诊断工具配置。
+
+### Mac 归档说明
+
+构建 14 的版本号已写入 Host 目标。需要复现其 Xcode 归档配置时，可在 Mac 的 `xcodebuild archive` 命令中加入 `-xcconfig ResourceSigning.xcconfig`。此配置只针对 swift-crypto 5.4.0 的四个无可执行代码资源包，让外层应用签名保护其中的隐私清单。正常调试无需指定它。更新依赖前请重新检查这些包的内容。应用本身仍需使用自己的签名。
 
 ## 运行测试
 
@@ -102,7 +110,7 @@ make release-check  # 两端 Release 构建和测试凭据排除检查
 
 键盘、界面和独立串流测试使用项目专用的 `NearDesk Duo QA` 模拟器。可选的 `make test-duration` 会用约 31 分钟验证长会话。历史实验 `make lab` 仅用于本机回环调试，其短时测试证书和固定测试口令不能用于实际连接。
 
-0.12.0 的本地结果见 [验证范围](VOICE.md#验证范围)。合成回环通过不能推断真实局域网断线率、音质、录音权限、转送或识别结果。
+1.0 的检查范围与历史结果见 [验证范围](VOICE.md#验证范围)。合成回环通过不能推断真实局域网断线率、音质、录音权限、转送或识别结果。
 
 ### 历史版本记录
 

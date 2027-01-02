@@ -1,0 +1,7 @@
+// NearDesk Host 1.0 (14) archive only. swift-crypto 5.4.0, four codeless resources.
+// Leave other targets on their original CODE_SIGNING_ALLOWED value.
+ND_COSIGN_swift_crypto_Crypto_bundle = NO
+ND_COSIGN_swift_crypto_CCryptoBoringSSL_bundle = NO
+ND_COSIGN_swift_crypto_CryptoBoringWrapper_bundle = NO
+ND_COSIGN_swift_crypto_CryptoExtras_bundle = NO
+CODE_SIGNING_ALLOWED = $(ND_COSIGN_$(PRODUCT_NAME:identifier)_$(WRAPPER_EXTENSION):default=$(inherited))

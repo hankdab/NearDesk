@@ -5,8 +5,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 12
-    MARKETING_VERSION: "0.12.0"
+    CURRENT_PROJECT_VERSION: 13
+    MARKETING_VERSION: "1.0"
 targets:
   NearDesk:
     type: application
@@ -16,8 +16,8 @@ targets:
     dependencies:
       - package: NearDeskKit
     settings:
-      MARKETING_VERSION: "0.12.0"
-      CURRENT_PROJECT_VERSION: 12
+      MARKETING_VERSION: "1.0"
+      CURRENT_PROJECT_VERSION: 13
       PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.duo
       "PRODUCT_BUNDLE_IDENTIFIER[sdk=iphonesimulator*]": local.neardesk.synthetic
       TARGETED_DEVICE_FAMILY: "1"
@@ -47,7 +47,9 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: local.neardesk.host
       ENABLE_HARDENED_RUNTIME: YES
-      ENABLE_APP_SANDBOX: NO
+      ENABLE_APP_SANDBOX: YES
+      CODE_SIGN_ENTITLEMENTS: HostStore.entitlements
+      CURRENT_PROJECT_VERSION: 14
     info:
       path: Host/Info.plist
       properties:

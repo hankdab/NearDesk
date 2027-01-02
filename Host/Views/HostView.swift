@@ -268,7 +268,8 @@ struct HostView: View {
                         Button("允许屏幕录制") { model.requestScreenAccess() }
                             .buttonStyle(.borderedProminent).accessibilityIdentifier("requestScreenAccess")
                     }
-                    Button("屏幕录制设置") { ScreenAccess.settings() }
+                    Button("系统设置") { ScreenAccess.settings() }
+                        .help("进入「隐私与安全性」，查找屏幕录制并核对 NearDesk。")
                     Button("重新检查") { model.checkPermission() }
                     if model.screenRequested { Button("重新打开") { confirmRestart = true } }
                 }
@@ -295,7 +296,7 @@ struct HostView: View {
                     Text("请先重开 NearDesk 刷新系统授权。若仍无效，请核对设置列表里的应用版本。")
                         .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 } else if model.permissionRequested {
-                    Text("若旧版开关已开仍无效，请在设置中仅移除旧版 NearDeskHost，再添加下方这份。返回后会自动检查。")
+                    Text("请按系统提示允许此版本发送事件。若已授权，请重开 NearDesk 再检查。无需输入监控。")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("只读观看不需要鼠标权限。要控制时，先由你在系统设置中允许这份应用。")
@@ -320,7 +321,7 @@ struct HostView: View {
                         Button("申请控制权限") { model.requestPermission() }.accessibilityIdentifier("requestEventAccess")
                     }
                     Button("系统设置") { ControlAccess.settings() }
-                        .help("打开与发送事件相关的系统隐私设置，授权由你确认。")
+                        .help("打开系统设置后，按上方路径核对 NearDesk 的发送事件权限。")
                     Button("显示应用") { ControlAccess.showHost() }
                     Button("重新打开") { confirmRestart = true }
                 }

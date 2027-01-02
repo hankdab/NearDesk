@@ -1,5 +1,5 @@
 import AppKit
-import ApplicationServices
+import CoreGraphics
 import OSLog
 
 /// Check the capability used by CGEvent.post. A general Accessibility entry
@@ -21,7 +21,7 @@ struct ControlAccess {
     let ask: () -> Void
 
     init(canPost: @escaping () -> Bool = { CGPreflightPostEventAccess() },
-         accessibility: @escaping () -> Bool = { AXIsProcessTrusted() },
+         accessibility: @escaping () -> Bool = { false },
          ask: @escaping () -> Void = { _ = CGRequestPostEventAccess() }) {
         self.canPost = canPost
         self.accessibility = accessibility
@@ -43,8 +43,10 @@ struct ControlAccess {
     }
 
     static func settings() {
-        if let page = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(page)
+        // Open the public application entry point. Privacy pane URLs vary by OS.
+        let workspace = NSWorkspace.shared
+        if let settings = workspace.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
+            workspace.openApplication(at: settings, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 

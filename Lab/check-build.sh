@@ -6,10 +6,10 @@ mac="$products/Release/NearDeskHost.app"
 test -f "$phone/NearDesk"
 test -x "$mac/Contents/MacOS/NearDeskHost"
 codesign --verify --strict "$mac"
-test "$(plutil -extract CFBundleShortVersionString raw "$phone/Info.plist")" = 0.12.0
-test "$(plutil -extract CFBundleShortVersionString raw "$mac/Contents/Info.plist")" = 0.12.0
-test "$(plutil -extract CFBundleVersion raw "$phone/Info.plist")" = 12
-test "$(plutil -extract CFBundleVersion raw "$mac/Contents/Info.plist")" = 12
+test "$(plutil -extract CFBundleShortVersionString raw "$phone/Info.plist")" = 1.0
+test "$(plutil -extract CFBundleShortVersionString raw "$mac/Contents/Info.plist")" = 1.0
+test "$(plutil -extract CFBundleVersion raw "$phone/Info.plist")" = 13
+test "$(plutil -extract CFBundleVersion raw "$mac/Contents/Info.plist")" = 14
 test "$(plutil -extract LSUIElement raw "$mac/Contents/Info.plist")" = true
 test "$(plutil -extract CFBundleIdentifier raw "$phone/Info.plist")" = local.neardesk.duo
 test "$(plutil -extract CFBundleIdentifier raw "$mac/Contents/Info.plist")" = local.neardesk.host
